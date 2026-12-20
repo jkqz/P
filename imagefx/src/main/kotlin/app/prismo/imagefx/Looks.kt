@@ -18,6 +18,10 @@ enum class Look(val label: String) {
     ARCTIC("Arctic"),
     INFRARED("Infrared"),
     NOIR("Noir"),
+    DREAMY("Dreamy"),
+    CAMCORDER("Camcorder"),
+    RAIN_CITY("Rain city"),
+    DISPOSABLE("Disposable"),
     ;
 
     /** The look's colour function on linear-ish 0..1 RGB. Writes the result into [out]. */
@@ -34,6 +38,10 @@ enum class Look(val label: String) {
             ARCTIC -> arctic(r, g, b, out)
             INFRARED -> infrared(r, g, b, out)
             NOIR -> noir(r, g, b, out)
+            DREAMY -> dreamy(r, g, b, out)
+            CAMCORDER -> camcorder(r, g, b, out)
+            RAIN_CITY -> rainCity(r, g, b, out)
+            DISPOSABLE -> disposable(r, g, b, out)
         }
         out[0] = clamp01(out[0]); out[1] = clamp01(out[1]); out[2] = clamp01(out[2])
     }
@@ -211,6 +219,59 @@ private fun infrared(r: Float, g: Float, b: Float, out: FloatArray) {
 private fun noir(r: Float, g: Float, b: Float, out: FloatArray) {
     val l = crush(sCurve(sCurve(luma(r, g, b), 1.0f), 0.4f), 0.03f)
     set(out, l * 0.98f, l * 0.99f, min(1f, l * 1.02f))
+}
+
+/** Soft pastel: low contrast, lilac shadows, pink-cream highlights. */
+private fun dreamy(r0: Float, g0: Float, b0: Float, out: FloatArray) {
+    val l0 = luma(r0, g0, b0)
+    var r = lerp(l0, r0, 0.8f)
+    var g = lerp(l0, g0, 0.8f)
+    var b = lerp(l0, b0, 0.8f)
+    r = sCurve(r, -0.25f); g = sCurve(g, -0.25f); b = sCurve(b, -0.25f)
+    val l = luma(r, g, b)
+    val sh = 1f - l
+    r += 0.04f * sh + 0.05f * l
+    g += -0.01f * sh + 0.01f * l
+    b += 0.09f * sh + 0.02f * l
+    set(out, fade(r, 0.1f), fade(g, 0.07f), fade(b, 0.12f))
+}
+
+/** Consumer video: hot saturated colour, magenta cast, clipped highlights, milky blacks. */
+private fun camcorder(r0: Float, g0: Float, b0: Float, out: FloatArray) {
+    val l0 = luma(r0, g0, b0)
+    var r = lerp(l0, r0, 1.3f) * 1.08f + 0.02f
+    var g = lerp(l0, g0, 1.3f) * 1.0f
+    var b = lerp(l0, b0, 1.3f) * 1.04f + 0.02f
+    r = sCurve(r, 0.35f); g = sCurve(g, 0.35f); b = sCurve(b, 0.35f)
+    set(out, fade(r, 0.06f), fade(g, 0.04f), fade(b, 0.07f))
+}
+
+/** Wet night streets: deep teal shadows, sodium-orange lights, cool everything else. */
+private fun rainCity(r0: Float, g0: Float, b0: Float, out: FloatArray) {
+    var r = sCurve(r0 * 0.92f, 0.5f)
+    var g = sCurve(g0 * 0.95f, 0.5f)
+    var b = sCurve(b0, 0.5f)
+    val l = luma(r, g, b)
+    r = lerp(l, r, 0.75f); g = lerp(l, g, 0.75f); b = lerp(l, b, 0.75f)
+    val sh = (1f - l).pow(2f)
+    val hi = smoothstep(0.55f, 1f, l)
+    r += -0.06f * sh + 0.12f * hi
+    g += 0.03f * sh + 0.04f * hi
+    b += 0.07f * sh - 0.08f * hi
+    set(out, crush(r, 0.02f), crush(g, 0.01f), fade(b, 0.03f))
+}
+
+/** Flash-lit disposable camera film: warm punchy colour and green-tinged shadows. */
+private fun disposable(r0: Float, g0: Float, b0: Float, out: FloatArray) {
+    var r = sCurve(r0 * 1.06f + 0.02f, 0.45f)
+    var g = sCurve(g0 * 1.02f + 0.01f, 0.45f)
+    var b = sCurve(b0 * 0.9f, 0.45f)
+    val l = luma(r, g, b)
+    r = lerp(l, r, 1.2f); g = lerp(l, g, 1.2f); b = lerp(l, b, 1.2f)
+    val sh = (1f - l).pow(2f)
+    g += 0.035f * sh
+    b += 0.01f * sh
+    set(out, fade(r, 0.035f), fade(g, 0.045f), fade(b, 0.04f))
 }
 
 // ---- Curve helpers ----------------------------------------------------------

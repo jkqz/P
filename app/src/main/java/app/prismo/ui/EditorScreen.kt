@@ -66,9 +66,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.prismo.EditorUiState
 import app.prismo.EditorViewModel
 import app.prismo.imagefx.BlurMode
+import app.prismo.imagefx.DateStamp
+import app.prismo.imagefx.Duotone
 import app.prismo.imagefx.EditSettings
 import app.prismo.imagefx.FacePrivacy
 import app.prismo.imagefx.FlareStyle
+import app.prismo.imagefx.FrameStyle
 import app.prismo.imagefx.Look
 
 @Composable
@@ -303,6 +306,34 @@ private fun LooksTab(state: EditorUiState, onLook: (Look) -> Unit, onChange: ((E
         Spacer(Modifier.height(8.dp))
         LabeledSlider("Strength", state.settings.lookStrength) { v -> onChange { it.copy(lookStrength = v) } }
     }
+    Spacer(Modifier.height(8.dp))
+    DuotoneControls(state, onChange)
+}
+
+@Composable
+private fun DuotoneControls(state: EditorUiState, onChange: ((EditSettings) -> EditSettings) -> Unit) {
+    val s = state.settings
+    SectionTitle("Duotone")
+    ChipRow(Duotone.entries, s.duotone, { it.label }) { style -> onChange { it.copy(duotone = style) } }
+    if (s.duotone != Duotone.OFF) {
+        LabeledSlider("Duotone strength", s.duotoneAmount) { v -> onChange { it.copy(duotoneAmount = v) } }
+        val hasPerson = state.analysis?.personMask != null
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text("Background only", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    if (hasPerson) "The person keeps their own colours" else "Needs a person in the photo",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = s.duotoneBackgroundOnly,
+                enabled = hasPerson,
+                onCheckedChange = { on -> onChange { it.copy(duotoneBackgroundOnly = on) } },
+            )
+        }
+    }
 }
 
 @Composable
@@ -353,6 +384,15 @@ private fun EffectsTab(s: EditSettings, onChange: ((EditSettings) -> EditSetting
     LabeledSlider("Glitch", s.glitch) { v -> onChange { it.copy(glitch = v) } }
     LabeledSlider("Vignette", s.vignette) { v -> onChange { it.copy(vignette = v) } }
     LabeledSlider("Scanlines", s.scanlines) { v -> onChange { it.copy(scanlines = v) } }
+    LabeledSlider("Rain on glass", s.rain) { v -> onChange { it.copy(rain = v) } }
+    LabeledSlider("VHS tape", s.vhs) { v -> onChange { it.copy(vhs = v) } }
+    Spacer(Modifier.height(8.dp))
+    SectionTitle("Date stamp")
+    ChipRow(DateStamp.entries, s.dateStamp, { it.label }) { style -> onChange { it.copy(dateStamp = style) } }
+    Spacer(Modifier.height(8.dp))
+    SectionTitle("Frame")
+    ChipRow(FrameStyle.entries, s.frame, { it.label }) { style -> onChange { it.copy(frame = style) } }
+    Spacer(Modifier.height(8.dp))
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text("Cinema bars", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Switch(checked = s.letterbox, onCheckedChange = { on -> onChange { it.copy(letterbox = on) } })
@@ -384,6 +424,11 @@ private fun LightTab(s: EditSettings, onChange: ((EditSettings) -> EditSettings)
     LabeledSlider("Halation", s.halation) { v -> onChange { it.copy(halation = v) } }
     LabeledSlider("Light leak", s.lightLeak) { v -> onChange { it.copy(lightLeak = v) } }
     LabeledSlider("Holographic", s.holo) { v -> onChange { it.copy(holo = v) } }
+    Spacer(Modifier.height(8.dp))
+    SectionTitle("Dreamy")
+    LabeledSlider("Sparkles", s.sparkle) { v -> onChange { it.copy(sparkle = v) } }
+    LabeledSlider("Bokeh orbs", s.bokeh) { v -> onChange { it.copy(bokeh = v) } }
+    LabeledSlider("Double exposure", s.echo) { v -> onChange { it.copy(echo = v) } }
 }
 
 @Composable
