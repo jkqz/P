@@ -1,13 +1,18 @@
 package app.prismo.ui
 
+import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,35 +21,51 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,12 +75,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,6 +97,7 @@ import app.prismo.imagefx.EditSettings
 import app.prismo.imagefx.FacePrivacy
 import app.prismo.imagefx.FlareStyle
 import app.prismo.imagefx.Look
+import app.prismo.imagefx.Preset
 import app.prismo.update.UpdateState
 import app.prismo.update.UpdateViewModel
 
@@ -79,15 +106,34 @@ fun EditorScreen(viewModel: EditorViewModel, updates: UpdateViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val updateState by updates.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.open(uri)
     }
     val pickPhoto = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var comparing by rememberSaveable { mutableStateOf(false) }
+    var exportOpen by rememberSaveable { mutableStateOf(false) }
+    val cropping = PanelTab.entries[tab] == PanelTab.CROP && state.original != null
+
+    LaunchedEffect(cropping) { viewModel.setCropping(cropping) }
+    BackHandler(enabled = cropping) { tab = PanelTab.LOOKS.ordinal }
 
     LaunchedEffect(state.message) {
-        state.message?.let {
-            snackbar.showSnackbar(it)
-            viewModel.consumeMessage()
+        val message = state.message ?: return@LaunchedEffect
+        val shareUri = state.savedUri
+        val result = snackbar.showSnackbar(
+            message,
+            actionLabel = if (shareUri != null) "Share" else null,
+            duration = if (shareUri != null) SnackbarDuration.Long else SnackbarDuration.Short,
+        )
+        viewModel.consumeMessage()
+        if (result == SnackbarResult.ActionPerformed && shareUri != null) {
+            val send = Intent(Intent.ACTION_SEND)
+                .setType(context.contentResolver.getType(shareUri) ?: "image/*")
+                .putExtra(Intent.EXTRA_STREAM, shareUri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(Intent.createChooser(send, "Share photo"))
         }
     }
 
@@ -97,18 +143,24 @@ fun EditorScreen(viewModel: EditorViewModel, updates: UpdateViewModel) {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             TopBar(
-                hasPhoto = state.original != null,
-                saving = state.saving,
+                state = state,
+                comparing = comparing,
                 onOpen = pickPhoto,
+                onUndo = viewModel::undo,
+                onRedo = viewModel::redo,
+                onCompare = { comparing = it },
                 onReset = viewModel::reset,
-                onSave = viewModel::save,
+                onExport = { exportOpen = true },
             )
             UpdateBanner(updateState, onUpdate = updates::update, onDismiss = updates::dismiss)
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (state.original == null && !state.loading) {
-                    EmptyState(onPick = pickPhoto)
-                } else {
-                    PhotoPreview(state, onTap = { x, y ->
+                when {
+                    state.original == null && !state.loading -> EmptyState(onPick = pickPhoto)
+                    cropping -> CropEditor(state.cropFrame, state.settings.geometry) { crop ->
+                        viewModel.updateGeometry { it.copy(crop = crop) }
+                    }
+                    comparing -> CompareView(state)
+                    else -> PhotoPreview(state, onTap = { x, y ->
                         if (state.settings.flare != FlareStyle.OFF) {
                             viewModel.updateSettings { it.copy(flareX = x, flareY = y) }
                         }
@@ -118,37 +170,78 @@ fun EditorScreen(viewModel: EditorViewModel, updates: UpdateViewModel) {
             if (state.original != null) {
                 ControlPanel(
                     state = state,
-                    onLook = viewModel::selectLook,
-                    onChange = viewModel::updateSettings,
+                    tab = tab,
+                    onTab = { tab = it },
+                    viewModel = viewModel,
                 )
             }
         }
     }
+
+    if (exportOpen) {
+        ExportSheet(
+            options = state.exportOptions,
+            saving = state.saving,
+            onOptions = viewModel::setExportOptions,
+            onDismiss = { exportOpen = false },
+            onSave = {
+                exportOpen = false
+                viewModel.save()
+            },
+        )
+    }
 }
 
 @Composable
-private fun TopBar(hasPhoto: Boolean, saving: Boolean, onOpen: () -> Unit, onReset: () -> Unit, onSave: () -> Unit) {
+private fun TopBar(
+    state: EditorUiState,
+    comparing: Boolean,
+    onOpen: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onCompare: (Boolean) -> Unit,
+    onReset: () -> Unit,
+    onExport: () -> Unit,
+) {
+    val hasPhoto = state.original != null
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            "Prismo",
-            modifier = Modifier.padding(start = 8.dp),
-            fontWeight = FontWeight.Bold,
-            fontSize = 22.sp,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        IconButton(onClick = onOpen) { Icon(EditorIcons.Photo, contentDescription = "Open a photo") }
+        if (!hasPhoto) {
+            Text(
+                "Prismo",
+                fontWeight = FontWeight.Bold,
+                fontSize = 22.sp,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         Spacer(Modifier.weight(1f))
-        TextButton(onClick = onOpen) { Text("Open") }
         if (hasPhoto) {
-            TextButton(onClick = onReset) { Text("Reset") }
-            Button(onClick = onSave, enabled = !saving) {
-                if (saving) {
+            IconButton(onClick = onUndo, enabled = state.canUndo) {
+                Icon(EditorIcons.Undo, contentDescription = "Undo")
+            }
+            IconButton(onClick = onRedo, enabled = state.canRedo) {
+                Icon(EditorIcons.Redo, contentDescription = "Redo")
+            }
+            IconToggleButton(checked = comparing, onCheckedChange = onCompare) {
+                Icon(
+                    EditorIcons.Compare,
+                    contentDescription = "Compare before and after",
+                    tint = if (comparing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            IconButton(onClick = onReset) { Icon(Icons.Filled.Refresh, contentDescription = "Clear all effects") }
+            Spacer(Modifier.width(4.dp))
+            Button(onClick = onExport, enabled = !state.saving, contentPadding = PaddingValues(horizontal = 18.dp)) {
+                if (state.saving) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.Black)
                     Spacer(Modifier.width(8.dp))
+                    Text("Saving")
+                } else {
+                    Text("Export", fontWeight = FontWeight.SemiBold)
                 }
-                Text(if (saving) "Saving" else "Save")
             }
         }
     }
@@ -211,9 +304,10 @@ private fun EmptyState(onPick: () -> Unit) {
 private fun PhotoPreview(state: EditorUiState, onTap: (Float, Float) -> Unit) {
     var showOriginal by remember { mutableStateOf(false) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
-    val bitmap = if (showOriginal) state.original else state.rendered ?: state.original
+    val edited = state.rendered ?: state.base ?: state.original
+    val bitmap = if (showOriginal) state.base ?: state.original else edited
     val currentOnTap by rememberUpdatedState(onTap)
-    val currentBitmap by rememberUpdatedState(state.original)
+    val currentBitmap by rememberUpdatedState(edited)
     Box(
         Modifier
             .fillMaxSize()
@@ -250,40 +344,126 @@ private fun PhotoPreview(state: EditorUiState, onTap: (Float, Float) -> Unit) {
         } else {
             CircularProgressIndicator()
         }
-        Text(
+        Hint(
             when {
                 showOriginal -> "Original"
                 state.settings.flare != FlareStyle.OFF -> "Tap to move the flare · hold to compare"
                 else -> "Hold to compare"
             },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(8.dp)
-                .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.labelMedium,
-            color = Color.White,
+            Modifier.align(Alignment.BottomCenter),
         )
     }
 }
 
-private enum class PanelTab(val label: String) { LOOKS("Looks"), PRIVACY("Blur"), LIGHT("Light"), EFFECTS("Effects") }
+@Composable
+private fun Hint(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier = modifier
+            .padding(8.dp)
+            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = Color.White,
+    )
+}
+
+/** Before on the left, after on the right, split by a line you can drag. */
+@Composable
+private fun CompareView(state: EditorUiState) {
+    val before = state.base ?: state.original
+    val after = state.rendered
+    if (before == null || after == null) {
+        CircularProgressIndicator()
+        return
+    }
+    var split by remember { mutableFloatStateOf(0.5f) }
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(12.dp)
+            .onSizeChanged { boxSize = it }
+            .pointerInput(Unit) {
+                detectTapGestures { offset -> if (boxSize.width > 0) split = (offset.x / boxSize.width).coerceIn(0f, 1f) }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, amount ->
+                    change.consume()
+                    if (boxSize.width > 0) split = (split + amount / boxSize.width).coerceIn(0f, 1f)
+                }
+            },
+    ) {
+        Image(
+            before.asImageBitmap(),
+            contentDescription = "Before",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Image(
+            after.asImageBitmap(),
+            contentDescription = "After",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    clipRect(left = size.width * split) { this@drawWithContent.drawContent() }
+                },
+        )
+        val density = LocalDensity.current
+        val x = with(density) { (boxSize.width * split).toDp() }
+        Box(
+            Modifier
+                .offset(x = x - 1.dp)
+                .width(2.dp)
+                .fillMaxHeight()
+                .background(Color.White),
+        )
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = x - 14.dp)
+                .size(28.dp)
+                .background(accent, CircleShape)
+                .border(2.dp, Color.White, CircleShape),
+        )
+        Hint("Before", Modifier.align(Alignment.TopStart))
+        Hint("After", Modifier.align(Alignment.TopEnd))
+    }
+}
+
+private enum class PanelTab(val label: String) {
+    LOOKS("Looks"), CROP("Crop"), PRIVACY("Blur"), LIGHT("Light"), EFFECTS("Effects")
+}
 
 @Composable
 private fun ControlPanel(
     state: EditorUiState,
-    onLook: (Look) -> Unit,
-    onChange: ((EditSettings) -> EditSettings) -> Unit,
+    tab: Int,
+    onTab: (Int) -> Unit,
+    viewModel: EditorViewModel,
 ) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val onChange = viewModel::updateSettings
     Column(
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)),
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
     ) {
-        TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
+        ScrollableTabRow(
+            selectedTabIndex = tab,
+            containerColor = Color.Transparent,
+            edgePadding = 8.dp,
+            divider = {},
+        ) {
             PanelTab.entries.forEachIndexed { i, t ->
-                Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t.label) })
+                Tab(
+                    selected = tab == i,
+                    onClick = { onTab(i) },
+                    text = { Text(t.label, fontWeight = if (tab == i) FontWeight.SemiBold else FontWeight.Normal) },
+                    selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         Column(
@@ -293,7 +473,8 @@ private fun ControlPanel(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             when (PanelTab.entries[tab]) {
-                PanelTab.LOOKS -> LooksTab(state, onLook, onChange)
+                PanelTab.LOOKS -> LooksTab(state, viewModel)
+                PanelTab.CROP -> CropTab(state.settings.geometry, viewModel::setAspect, viewModel::updateGeometry)
                 PanelTab.PRIVACY -> PrivacyTab(state, onChange)
                 PanelTab.LIGHT -> LightTab(state.settings, onChange)
                 PanelTab.EFFECTS -> EffectsTab(state.settings, onChange)
@@ -302,49 +483,149 @@ private fun ControlPanel(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LooksTab(state: EditorUiState, onLook: (Look) -> Unit, onChange: ((EditSettings) -> EditSettings) -> Unit) {
+private fun LooksTab(state: EditorUiState, viewModel: EditorViewModel) {
+    var naming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Preset?>(null) }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
         items(Look.entries) { look ->
-            val selected = state.settings.look == look
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable { onLook(look) },
-            ) {
-                val thumb = state.thumbnails[look]
-                val shape = RoundedCornerShape(10.dp)
-                Box(
-                    Modifier
-                        .size(76.dp)
-                        .clip(shape)
-                        .border(
-                            if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-                            else BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                            shape,
-                        )
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                ) {
-                    if (thumb != null) {
-                        Image(
-                            thumb.asImageBitmap(),
-                            contentDescription = look.label,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    look.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            LookTile(
+                label = look.label,
+                thumb = state.thumbnails[look],
+                selected = state.settings.look == look,
+                modifier = Modifier.clickable { viewModel.selectLook(look) },
+            )
         }
     }
     if (state.settings.look != Look.NONE) {
         Spacer(Modifier.height(8.dp))
-        LabeledSlider("Strength", state.settings.lookStrength) { v -> onChange { it.copy(lookStrength = v) } }
+        LabeledSlider(
+            "Look intensity",
+            state.settings.lookStrength,
+            onReset = { viewModel.setLookIntensity(1f) },
+        ) { v -> viewModel.setLookIntensity(v) }
+    }
+    Spacer(Modifier.height(10.dp))
+    SectionTitle("Your looks")
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+        item {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.clickable { naming = true },
+            ) {
+                Box(
+                    Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("Save", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        items(state.presets, key = { it.name }) { preset ->
+            LookTile(
+                label = preset.name,
+                thumb = state.presetThumbnails[preset.name],
+                selected = false,
+                size = 64,
+                modifier = Modifier.combinedClickable(
+                    onClick = { viewModel.applyPreset(preset) },
+                    onLongClick = { deleting = preset },
+                ),
+            )
+        }
+    }
+    if (state.presets.isEmpty()) {
+        Text(
+            "Save your current edit to reuse it on other photos. Long-press one to delete it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    if (naming) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text("Save this look") },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(24) },
+                    singleLine = true,
+                    placeholder = { Text("My look") },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.savePreset(name.ifBlank { "Look ${state.presets.size + 1}" })
+                        naming = false
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
+        )
+    }
+    deleting?.let { preset ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete “${preset.name}”?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deletePreset(preset)
+                    deleting = null
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun LookTile(
+    label: String,
+    thumb: android.graphics.Bitmap?,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    size: Int = 76,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.width(size.dp)) {
+        val shape = RoundedCornerShape(12.dp)
+        Box(
+            Modifier
+                .size(size.dp)
+                .clip(shape)
+                .border(
+                    if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                    else BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+                    shape,
+                )
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            if (thumb != null) {
+                Image(
+                    thumb.asImageBitmap(),
+                    contentDescription = label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -429,32 +710,52 @@ private fun LightTab(s: EditSettings, onChange: ((EditSettings) -> EditSettings)
     LabeledSlider("Holographic", s.holo) { v -> onChange { it.copy(holo = v) } }
 }
 
+
 @Composable
-private fun <T> ChipRow(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+internal fun <T> ChipRow(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.horizontalScroll(rememberScrollState()),
     ) {
         options.forEach { option ->
-            FilterChip(selected = option == selected, onClick = { onSelect(option) }, label = { Text(label(option)) })
+            FilterChip(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                label = { Text(label(option)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                    selectedLabelColor = MaterialTheme.colorScheme.primary,
+                ),
+            )
         }
     }
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 4.dp))
 }
 
+/**
+ * A slider with its name and value. With [onReset], double-tapping the row
+ * returns the slider to its default.
+ */
 @Composable
-private fun LabeledSlider(
+internal fun LabeledSlider(
     label: String,
     value: Float,
     valueText: String = "${(value * 100).toInt()}",
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    onReset: (() -> Unit)? = null,
     onValueChange: (Float) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        Row {
+        Row(
+            Modifier.then(
+                if (onReset != null) Modifier.pointerInput(onReset) { detectTapGestures(onDoubleTap = { onReset() }) }
+                else Modifier,
+            ),
+        ) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Text(
                 valueText,
@@ -462,6 +763,16 @@ private fun LabeledSlider(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Slider(value = value, onValueChange = onValueChange, modifier = Modifier.height(32.dp))
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            modifier = Modifier.height(32.dp),
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+            ),
+        )
     }
 }
