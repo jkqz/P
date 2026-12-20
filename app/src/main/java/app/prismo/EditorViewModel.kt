@@ -3,6 +3,7 @@ package app.prismo
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.prismo.PhotoIO.toBitmap
@@ -12,10 +13,12 @@ import app.prismo.imagefx.EditSettings
 import app.prismo.imagefx.Image
 import app.prismo.imagefx.Look
 import app.prismo.imagefx.Ops
+import app.prismo.imagefx.RenderCache
 import app.prismo.imagefx.Renderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,7 +52,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private var sourceUri: Uri? = null
     private val previewSource = MutableStateFlow<Image?>(null)
+    private var draftSource: Image? = null
     private var loadJob: Job? = null
+
+    // Each keeps the per-stage results for its own resolution, so a slider only re-runs its stage onward.
+    private val previewCache = RenderCache()
+    private val draftCache = RenderCache()
+
+    /** How long the last full-preview render took; slow ones get a quick draft first. */
+    private var lastPreviewMs = 0L
 
     init {
         // Re-render the preview whenever the photo, the settings or the analysis change.
@@ -62,9 +73,23 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 .collectLatest { (image, settings, analysis) ->
                     if (image == null) return@collectLatest
                     delay(16) // Let quick slider drags coalesce.
-                    val bitmap = withContext(Dispatchers.Default) {
-                        Renderer.render(image, settings, analysis ?: Analysis()).toBitmap()
+                    val a = analysis ?: Analysis()
+                    val draft = draftSource
+                    if (lastPreviewMs > DRAFT_AFTER_MS && draft != null) {
+                        // While a slider moves, show a quarter-size render right away;
+                        // the sharp one follows once the finger rests.
+                        val quick = withContext(Dispatchers.Default) {
+                            draftCache.render(draft, settings, a) { ensureActive() }.toBitmap()
+                        }
+                        _state.update { it.copy(rendered = quick) }
+                        delay(DRAFT_HOLD_MS)
                     }
+                    val start = SystemClock.elapsedRealtime()
+                    val bitmap = withContext(Dispatchers.Default) {
+                        // Throws as soon as a newer edit arrives, instead of finishing a stale frame.
+                        previewCache.render(image, settings, a) { ensureActive() }.toBitmap()
+                    }
+                    lastPreviewMs = SystemClock.elapsedRealtime() - start
                     _state.update { it.copy(rendered = bitmap) }
                 }
         }
@@ -88,6 +113,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val bitmap = withContext(Dispatchers.IO) { PhotoIO.decode(resolver, uri, PREVIEW_EDGE) }
                 val image = withContext(Dispatchers.Default) { bitmap.toImage() }
+                draftSource = withContext(Dispatchers.Default) { Ops.fit(image, DRAFT_EDGE) }
+                lastPreviewMs = 0L
                 _state.update { it.copy(original = bitmap, loading = false) }
                 previewSource.value = image
 
@@ -130,18 +157,38 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
             val message = try {
-                withContext(Dispatchers.Default) {
-                    val full = PhotoIO.decode(resolver, uri, EXPORT_EDGE).toImage()
-                    val out = Renderer.render(full, settings, analysis).toBitmap()
-                    withContext(Dispatchers.IO) { PhotoIO.saveToGallery(resolver, out) }
-                }
+                exportAndSave(uri, settings, analysis, EXPORT_EDGE)
                 "Saved to Pictures/Prismo"
             } catch (e: OutOfMemoryError) {
-                "Not enough memory to export this photo"
+                // Big photos on small phones: try once more at a size that fits.
+                try {
+                    draftCache.clear()
+                    exportAndSave(uri, settings, analysis, FALLBACK_EXPORT_EDGE)
+                    "Saved to Pictures/Prismo at ${FALLBACK_EXPORT_EDGE}px (not enough memory for full size)"
+                } catch (e: OutOfMemoryError) {
+                    "Not enough memory to export this photo"
+                } catch (e: Exception) {
+                    "Saving failed: ${e.message}"
+                }
             } catch (e: Exception) {
                 "Saving failed: ${e.message}"
             }
             _state.update { it.copy(saving = false, message = message) }
+        }
+    }
+
+    /** Decodes, renders and saves entirely off the main thread; each step drops what it no longer needs. */
+    private suspend fun exportAndSave(uri: Uri, settings: EditSettings, analysis: Analysis, edge: Int) {
+        val decoded = withContext(Dispatchers.IO) { PhotoIO.decode(resolver, uri, edge) }
+        val out = withContext(Dispatchers.Default) {
+            val full = decoded.toImage()
+            decoded.recycle()
+            Renderer.render(full, settings, analysis).toBitmap()
+        }
+        try {
+            withContext(Dispatchers.IO) { PhotoIO.saveToGallery(resolver, out) }
+        } finally {
+            out.recycle()
         }
     }
 
@@ -153,5 +200,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         const val PREVIEW_EDGE = 1440
         const val EXPORT_EDGE = 3072
         const val THUMB_EDGE = 200
+        const val DRAFT_EDGE = 720
+        const val FALLBACK_EXPORT_EDGE = 2048
+
+        /** Renders slower than this get a draft first while sliders move. */
+        const val DRAFT_AFTER_MS = 120L
+
+        /** How long the draft stays before the sharp render starts, so a moving finger keeps getting drafts. */
+        const val DRAFT_HOLD_MS = 120L
     }
 }
