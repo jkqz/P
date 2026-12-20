@@ -1,0 +1,138 @@
+package app.prismo.imagefx
+
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+class EffectsTest {
+
+    /** A 64x48 test card: a horizontal grey ramp with a bright square in the middle. */
+    private fun testCard(w: Int = 64, h: Int = 48): Image = Image(w, h, IntArray(w * h) { i ->
+        val x = i % w
+        val y = i / w
+        if (x in 24..39 && y in 16..31) rgb(250, 240, 230) else rgb(x * 4, (x * 3) % 256, 255 - x * 4)
+    })
+
+    private fun meanAbsDiff(a: Image, b: Image, x0: Int, y0: Int, x1: Int, y1: Int): Double {
+        var sum = 0.0
+        var n = 0
+        for (y in y0 until y1) for (x in x0 until x1) {
+            val p = a[x, y]
+            val q = b[x, y]
+            sum += abs(red(p) - red(q)) + abs(green(p) - green(q)) + abs(blue(p) - blue(q))
+            n++
+        }
+        return sum / n
+    }
+
+    @Test
+    fun blurOfFlatImageIsUnchanged() {
+        val flat = Image(40, 30, IntArray(1200) { rgb(120, 60, 200) })
+        val out = Ops.blur(flat, 12f)
+        assertTrue(out.pixels.all { abs(red(it) - 120) <= 1 && abs(green(it) - 60) <= 1 && abs(blue(it) - 200) <= 1 })
+    }
+
+    @Test
+    fun blurSoftensEdges() {
+        val img = testCard()
+        val out = Ops.blur(img, 6f)
+        // Just outside the bright square should now be brighter than before.
+        assertTrue(red(out[22, 24]) > red(img[22, 24]))
+    }
+
+    @Test
+    fun noneLookIsIdentity() {
+        val img = testCard()
+        val out = Renderer.render(img, EditSettings(), Analysis())
+        assertTrue(img.pixels contentEquals out.pixels)
+    }
+
+    @Test
+    fun everyLookChangesTheImageAndStaysOpaque() {
+        val img = testCard()
+        for (look in Look.entries.filter { it != Look.NONE }) {
+            val out = Effects.grade(img, look, 1f)
+            assertNotEquals(img.pixels.toList(), out.pixels.toList(), "$look changed nothing")
+            assertTrue(out.pixels.all { (it ushr 24) == 0xFF }, "$look produced transparent pixels")
+        }
+    }
+
+    @Test
+    fun noirIsMonochrome() {
+        val out = Effects.grade(testCard(), Look.NOIR, 1f)
+        assertTrue(out.pixels.all { abs(red(it) - green(it)) <= 6 && abs(green(it) - blue(it)) <= 8 })
+    }
+
+    @Test
+    fun lutMatchesDirectGrade() {
+        val lut = Lut3D.of(Look.CINEMATIC)
+        val direct = FloatArray(3)
+        val viaLut = FloatArray(3)
+        for (v in listOf(0, 37, 128, 200, 255)) {
+            val p = rgb(v, 255 - v, v / 2)
+            Look.CINEMATIC.grade(red(p) / 255f, green(p) / 255f, blue(p) / 255f, direct)
+            lut.map(p, viaLut)
+            for (c in 0..2) assertEquals(direct[c], viaLut[c], 0.02f)
+        }
+    }
+
+    @Test
+    fun facePrivacyOnlyTouchesTheFace() {
+        val img = testCard()
+        val face = Box.fromPixels(26f, 18f, 38f, 30f, img.width, img.height)
+        for (mode in listOf(FacePrivacy.BLUR, FacePrivacy.PIXELATE)) {
+            val out = Effects.facePrivacy(img, listOf(face), mode, 1f)
+            // Far corner is untouched.
+            assertEquals(meanAbsDiff(img, out, 0, 0, 8, 8), 0.0, "$mode touched the corner")
+            // The face region is changed.
+            assertTrue(meanAbsDiff(img, out, 22, 14, 42, 34) > 1.0, "$mode left the face as is")
+        }
+    }
+
+    @Test
+    fun backgroundBlurKeepsMaskedPersonSharp() {
+        val img = testCard()
+        // Person covers the left half.
+        val mask = Mask(8, 6, FloatArray(48) { i -> if (i % 8 < 4) 1f else 0f })
+        val out = Effects.backgroundBlur(img, 1f, mask)
+        val personChange = meanAbsDiff(img, out, 0, 0, 24, 48)
+        val backgroundChange = meanAbsDiff(img, out, 40, 0, 64, 48)
+        assertTrue(backgroundChange > personChange * 3, "person $personChange vs background $backgroundChange")
+    }
+
+    @Test
+    fun letterboxAddsBlackBars() {
+        val out = Effects.letterbox(Image(239, 160, IntArray(239 * 160) { rgb(200, 200, 200) }))
+        assertEquals(rgb(0, 0, 0), out[100, 0])
+        assertEquals(rgb(0, 0, 0), out[100, 159])
+        assertEquals(rgb(200, 200, 200), out[100, 80])
+    }
+
+    @Test
+    fun grainIsStableBetweenRenders() {
+        val img = testCard()
+        assertTrue(Effects.grain(img, 0.8f).pixels contentEquals Effects.grain(img, 0.8f).pixels)
+    }
+
+    @Test
+    fun fitKeepsAspectRatio() {
+        val out = Ops.fit(Image(4000, 3000), 1000)
+        assertEquals(1000, out.width)
+        assertEquals(750, out.height)
+    }
+
+    @Test
+    fun fullPresetStackRuns() {
+        val img = testCard()
+        val face = Box(0.4f, 0.3f, 0.6f, 0.6f)
+        val mask = Mask(4, 4, FloatArray(16) { 0.5f })
+        for (look in Look.entries) {
+            val settings = EditSettings(facePrivacy = FacePrivacy.PIXELATE, backgroundBlur = 0.5f).withLook(look)
+            val out = Renderer.render(img, settings, Analysis(listOf(face), mask))
+            assertEquals(img.width, out.width)
+            assertEquals(img.height, out.height)
+        }
+    }
+}

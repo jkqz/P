@@ -1,0 +1,350 @@
+package app.prismo.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.prismo.EditorUiState
+import app.prismo.EditorViewModel
+import app.prismo.imagefx.EditSettings
+import app.prismo.imagefx.FacePrivacy
+import app.prismo.imagefx.Look
+
+@Composable
+fun EditorScreen(viewModel: EditorViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) viewModel.open(uri)
+    }
+    val pickPhoto = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+
+    LaunchedEffect(state.message) {
+        state.message?.let {
+            snackbar.showSnackbar(it)
+            viewModel.consumeMessage()
+        }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            TopBar(
+                hasPhoto = state.original != null,
+                saving = state.saving,
+                onOpen = pickPhoto,
+                onReset = viewModel::reset,
+                onSave = viewModel::save,
+            )
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (state.original == null && !state.loading) {
+                    EmptyState(onPick = pickPhoto)
+                } else {
+                    PhotoPreview(state)
+                }
+            }
+            if (state.original != null) {
+                ControlPanel(
+                    state = state,
+                    onLook = viewModel::selectLook,
+                    onChange = viewModel::updateSettings,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopBar(hasPhoto: Boolean, saving: Boolean, onOpen: () -> Unit, onReset: () -> Unit, onSave: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Prismo",
+            modifier = Modifier.padding(start = 8.dp),
+            fontWeight = FontWeight.Bold,
+            fontSize = 22.sp,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = onOpen) { Text("Open") }
+        if (hasPhoto) {
+            TextButton(onClick = onReset) { Text("Reset") }
+            Button(onClick = onSave, enabled = !saving) {
+                if (saving) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.Black)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (saving) "Saving" else "Save")
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(onPick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
+        Text("Cinematic looks, neon glow, film grain", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Faces can be blurred for privacy. Everything runs on your phone.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onPick) { Text("Choose a photo") }
+    }
+}
+
+@Composable
+private fun PhotoPreview(state: EditorUiState) {
+    var showOriginal by remember { mutableStateOf(false) }
+    val bitmap = if (showOriginal) state.original else state.rendered ?: state.original
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(12.dp)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    showOriginal = true
+                    tryAwaitRelease()
+                    showOriginal = false
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = if (showOriginal) "Original photo" else "Edited photo",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
+            )
+        } else {
+            CircularProgressIndicator()
+        }
+        Text(
+            if (showOriginal) "Original" else "Hold to compare",
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(8.dp)
+                .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White,
+        )
+    }
+}
+
+private enum class PanelTab(val label: String) { LOOKS("Looks"), PRIVACY("Privacy & blur"), EFFECTS("Effects") }
+
+@Composable
+private fun ControlPanel(
+    state: EditorUiState,
+    onLook: (Look) -> Unit,
+    onChange: ((EditSettings) -> EditSettings) -> Unit,
+) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)),
+    ) {
+        TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
+            PanelTab.entries.forEachIndexed { i, t ->
+                Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t.label) })
+            }
+        }
+        Column(
+            Modifier
+                .heightIn(max = 300.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            when (PanelTab.entries[tab]) {
+                PanelTab.LOOKS -> LooksTab(state, onLook, onChange)
+                PanelTab.PRIVACY -> PrivacyTab(state, onChange)
+                PanelTab.EFFECTS -> EffectsTab(state.settings, onChange)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LooksTab(state: EditorUiState, onLook: (Look) -> Unit, onChange: ((EditSettings) -> EditSettings) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+        items(Look.entries) { look ->
+            val selected = state.settings.look == look
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.clickable { onLook(look) },
+            ) {
+                val thumb = state.thumbnails[look]
+                val shape = RoundedCornerShape(10.dp)
+                Box(
+                    Modifier
+                        .size(76.dp)
+                        .clip(shape)
+                        .border(
+                            if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                            else BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                            shape,
+                        )
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    if (thumb != null) {
+                        Image(
+                            thumb.asImageBitmap(),
+                            contentDescription = look.label,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    look.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    if (state.settings.look != Look.NONE) {
+        Spacer(Modifier.height(8.dp))
+        LabeledSlider("Strength", state.settings.lookStrength) { v -> onChange { it.copy(lookStrength = v) } }
+    }
+}
+
+@Composable
+private fun PrivacyTab(state: EditorUiState, onChange: ((EditSettings) -> EditSettings) -> Unit) {
+    val s = state.settings
+    val analysis = state.analysis
+    SectionTitle("Hide faces")
+    Text(
+        when {
+            state.analyzing -> "Looking for faces…"
+            analysis == null || analysis.faces.isEmpty() -> "No faces found in this photo"
+            analysis.faces.size == 1 -> "1 face found"
+            else -> "${analysis.faces.size} faces found"
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FacePrivacy.entries.forEach { mode ->
+            FilterChip(
+                selected = s.facePrivacy == mode,
+                onClick = { onChange { it.copy(facePrivacy = mode) } },
+                label = { Text(mode.label) },
+            )
+        }
+    }
+    if (s.facePrivacy != FacePrivacy.OFF) {
+        LabeledSlider("Strength", s.faceStrength) { v -> onChange { it.copy(faceStrength = v) } }
+    }
+    Spacer(Modifier.height(8.dp))
+    SectionTitle("Background")
+    val noPerson = !state.analyzing && analysis?.personMask == null
+    if (noPerson) {
+        Text(
+            "No person found, so blur softens the whole photo",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    LabeledSlider("Background blur", s.backgroundBlur) { v -> onChange { it.copy(backgroundBlur = v) } }
+    LabeledSlider("Dreamy haze", s.haze) { v -> onChange { it.copy(haze = v) } }
+}
+
+@Composable
+private fun EffectsTab(s: EditSettings, onChange: ((EditSettings) -> EditSettings) -> Unit) {
+    LabeledSlider("Film grain", s.grain) { v -> onChange { it.copy(grain = v) } }
+    LabeledSlider("Dust & scratches", s.dust) { v -> onChange { it.copy(dust = v) } }
+    LabeledSlider("Neon glow", s.glow) { v -> onChange { it.copy(glow = v) } }
+    LabeledSlider("Chromatic aberration", s.chromatic) { v -> onChange { it.copy(chromatic = v) } }
+    LabeledSlider("Vignette", s.vignette) { v -> onChange { it.copy(vignette = v) } }
+    LabeledSlider("Scanlines", s.scanlines) { v -> onChange { it.copy(scanlines = v) } }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text("Cinema bars", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = s.letterbox, onCheckedChange = { on -> onChange { it.copy(letterbox = on) } })
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 4.dp))
+}
+
+@Composable
+private fun LabeledSlider(label: String, value: Float, onValueChange: (Float) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Row {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "${(value * 100).toInt()}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Slider(value = value, onValueChange = onValueChange, modifier = Modifier.height(32.dp))
+    }
+}

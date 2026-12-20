@@ -1,0 +1,316 @@
+package app.prismo.imagefx
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+import kotlin.random.Random
+
+/**
+ * The individual effects. Each takes an image and returns a new one; sizes are
+ * relative to the image so a preview and the full-size export look the same.
+ */
+object Effects {
+
+    // ---- Privacy -----------------------------------------------------------
+
+    /** Hides each face with a soft blur or a softened mosaic. */
+    fun facePrivacy(src: Image, faces: List<Box>, mode: FacePrivacy, strength: Float): Image {
+        if (mode == FacePrivacy.OFF || faces.isEmpty()) return src
+        val out = src.copy()
+        for (face in faces) {
+            // Detector boxes stop at the brow and chin; grow it to cover hair line and jaw.
+            val fw = face.width * src.width * 1.3f
+            val fh = face.height * src.height * 1.45f
+            val cx = face.centerX * src.width
+            val cy = face.centerY * src.height - face.height * src.height * 0.08f
+            val left = clampInt((cx - fw / 2).toInt(), 0, src.width - 1)
+            val top = clampInt((cy - fh / 2).toInt(), 0, src.height - 1)
+            val right = clampInt((cx + fw / 2).toInt(), left + 1, src.width)
+            val bottom = clampInt((cy + fh / 2).toInt(), top + 1, src.height)
+            val w = right - left
+            val h = bottom - top
+            when (mode) {
+                FacePrivacy.PIXELATE -> pixelateRegion(out, left, top, w, h, strength)
+                FacePrivacy.BLUR -> blurEllipse(out, left, top, w, h, strength)
+                FacePrivacy.OFF -> Unit
+            }
+        }
+        return out
+    }
+
+    private fun pixelateRegion(img: Image, left: Int, top: Int, w: Int, h: Int, strength: Float) {
+        // Strength 0 → blocks of 1/14 face width, strength 1 → 1/4 face width.
+        val block = max(2, (w / (14f - 10f * strength)).roundToInt())
+        val region = Ops.crop(img, left, top, w, h)
+        val small = Ops.downsample(region, block)
+        // Nearest-neighbour upscale for the mosaic, then soften the block edges slightly.
+        val mosaic = Image(w, h, IntArray(w * h) { i ->
+            val x = i % w
+            val y = i / w
+            small[min(x / block, small.width - 1), min(y / block, small.height - 1)]
+        })
+        val soft = Ops.blur(mosaic, block * 0.5f)
+        for (y in 0 until h) {
+            System.arraycopy(soft.pixels, y * w, img.pixels, (top + y) * img.width + left, w)
+        }
+    }
+
+    private fun blurEllipse(img: Image, left: Int, top: Int, w: Int, h: Int, strength: Float) {
+        // Blur a margin around the face too, so the blur has real pixels at its edge.
+        val margin = (max(w, h) * 0.25f).toInt()
+        val l = max(0, left - margin)
+        val t = max(0, top - margin)
+        val r = min(img.width, left + w + margin)
+        val b = min(img.height, top + h + margin)
+        val region = Ops.crop(img, l, t, r - l, b - t)
+        val blurred = Ops.blur(region, w * (0.12f + 0.3f * strength))
+        val cx = left + w / 2f
+        val cy = top + h / 2f
+        val rx = w / 2f
+        val ry = h / 2f
+        for (y in t until b) {
+            for (x in l until r) {
+                val dx = (x - cx) / rx
+                val dy = (y - cy) / ry
+                val d = sqrt(dx * dx + dy * dy)
+                val weight = 1f - smoothstep(0.85f, 1.15f, d)
+                if (weight <= 0f) continue
+                val i = y * img.width + x
+                img.pixels[i] = mixPixel(img.pixels[i], blurred[x - l, y - t], weight)
+            }
+        }
+    }
+
+    // ---- Blur ----------------------------------------------------------------
+
+    /**
+     * Portrait-style background blur. With a person mask the person stays sharp;
+     * without one the whole frame gets a soft dreamy blur.
+     */
+    fun backgroundBlur(src: Image, amount: Float, personMask: Mask?): Image {
+        if (amount <= 0f) return src
+        val blurred = Ops.blur(src, amount * src.longEdge * 0.035f)
+        if (personMask == null) return blurred
+        val m = Ops.prepareMask(personMask, src.width, src.height, feather = src.longEdge * 0.004f)
+        val out = IntArray(src.pixels.size) { i -> mixPixel(blurred.pixels[i], src.pixels[i], m[i]) }
+        return Image(src.width, src.height, out)
+    }
+
+    /** Soft diffusion glow over the whole frame, like a Pro-Mist filter. */
+    fun haze(src: Image, amount: Float): Image {
+        if (amount <= 0f) return src
+        val soft = Ops.blur(src, src.longEdge * 0.012f)
+        val out = IntArray(src.pixels.size) { i ->
+            val a = src.pixels[i]
+            val s = soft.pixels[i]
+            val screen = rgb(screen(red(a), red(s)), screen(green(a), green(s)), screen(blue(a), blue(s)))
+            mixPixel(mixPixel(a, screen, amount * 0.55f), s, amount * 0.3f)
+        }
+        return Image(src.width, src.height, out)
+    }
+
+    // ---- Colour ------------------------------------------------------------
+
+    fun grade(src: Image, look: Look, strength: Float): Image {
+        if (look == Look.NONE || strength <= 0f) return src
+        val lut = Lut3D.of(look)
+        val tmp = FloatArray(3)
+        val out = IntArray(src.pixels.size)
+        for (i in out.indices) {
+            val p = src.pixels[i]
+            lut.map(p, tmp)
+            val graded = rgb((tmp[0] * 255f).roundToInt(), (tmp[1] * 255f).roundToInt(), (tmp[2] * 255f).roundToInt())
+            out[i] = mixPixel(p, graded, strength)
+        }
+        return Image(src.width, src.height, out)
+    }
+
+    // ---- Light -------------------------------------------------------------
+
+    /** Neon bloom: bright areas bleed their own colour into the surroundings. */
+    fun glow(src: Image, amount: Float): Image {
+        if (amount <= 0f) return src
+        val bright = IntArray(src.pixels.size) { i ->
+            val p = src.pixels[i]
+            val l = luma(red(p) / 255f, green(p) / 255f, blue(p) / 255f)
+            val k = smoothstep(0.55f, 0.95f, l)
+            rgb((red(p) * k).toInt(), (green(p) * k).toInt(), (blue(p) * k).toInt())
+        }
+        val brightImg = Image(src.width, src.height, bright)
+        val near = Ops.blur(brightImg, src.longEdge * 0.012f)
+        val far = Ops.blur(brightImg, src.longEdge * 0.05f)
+        val gain = amount * 1.4f
+        val out = IntArray(src.pixels.size) { i ->
+            val p = src.pixels[i]
+            val n = near.pixels[i]
+            val f = far.pixels[i]
+            rgb(
+                screen(red(p), ((red(n) + red(f)) * gain).toInt()),
+                screen(green(p), ((green(n) + green(f)) * gain).toInt()),
+                screen(blue(p), ((blue(n) + blue(f)) * gain).toInt()),
+            )
+        }
+        return Image(src.width, src.height, out)
+    }
+
+    /** Lens-style RGB fringing that grows toward the corners. */
+    fun chromaticAberration(src: Image, amount: Float): Image {
+        if (amount <= 0f) return src
+        val w = src.width
+        val h = src.height
+        val cx = (w - 1) / 2f
+        val cy = (h - 1) / 2f
+        val k = amount * 0.012f
+        val out = IntArray(w * h)
+        for (y in 0 until h) {
+            val dy = y - cy
+            for (x in 0 until w) {
+                val dx = x - cx
+                val rx = clampInt((cx + dx * (1f + k)).roundToInt(), 0, w - 1)
+                val ry = clampInt((cy + dy * (1f + k)).roundToInt(), 0, h - 1)
+                val bx = clampInt((cx + dx * (1f - k)).roundToInt(), 0, w - 1)
+                val by = clampInt((cy + dy * (1f - k)).roundToInt(), 0, h - 1)
+                out[y * w + x] = rgb(
+                    red(src.pixels[ry * w + rx]),
+                    green(src.pixels[y * w + x]),
+                    blue(src.pixels[by * w + bx]),
+                )
+            }
+        }
+        return Image(w, h, out)
+    }
+
+    // ---- Texture -----------------------------------------------------------
+
+    /** Film grain, strongest in the midtones, sized to the image so it reads the same at any resolution. */
+    fun grain(src: Image, amount: Float, seed: Int = 7): Image {
+        if (amount <= 0f) return src
+        val cell = max(1, (src.longEdge / 1400f).roundToInt())
+        val amp = amount * 70f
+        val out = IntArray(src.pixels.size)
+        for (y in 0 until src.height) {
+            for (x in 0 until src.width) {
+                val i = y * src.width + x
+                val p = src.pixels[i]
+                val l = luma(red(p) / 255f, green(p) / 255f, blue(p) / 255f)
+                val weight = 0.55f + 0.45f * (1f - abs(2f * l - 1f))
+                val cx = x / cell
+                val cy = y / cell
+                // Sum of two uniforms ≈ triangular noise, softer than pure white noise.
+                val n = (hash01(cx, cy, seed) + hash01(cx, cy, seed + 101) - 1f) * amp * weight
+                val d = n.roundToInt()
+                out[i] = rgb(red(p) + d, green(p) + d, blue(p) + d)
+            }
+        }
+        return Image(src.width, src.height, out)
+    }
+
+    /** Dust specks and thin vertical scratches, like a worn print. */
+    fun dust(src: Image, amount: Float, seed: Int = 11): Image {
+        if (amount <= 0f) return src
+        val out = src.copy()
+        val rnd = Random(seed)
+        val scale = src.longEdge / 1500f
+        val specks = (amount * 260).toInt()
+        repeat(specks) {
+            val x = rnd.nextFloat() * src.width
+            val y = rnd.nextFloat() * src.height
+            val radius = (0.6f + rnd.nextFloat() * 2.2f) * max(scale, 0.5f)
+            val light = rnd.nextFloat() < 0.65f
+            val opacity = 0.35f + rnd.nextFloat() * 0.5f
+            stamp(out, x, y, radius, if (light) rgb(235, 232, 220) else rgb(12, 12, 12), opacity)
+        }
+        val scratches = (amount * 6).roundToInt()
+        repeat(scratches) {
+            var x = rnd.nextFloat() * src.width
+            val y0 = (rnd.nextFloat() * src.height * 0.5f).toInt()
+            val y1 = min(src.height, y0 + (src.height * (0.3f + rnd.nextFloat() * 0.7f)).toInt())
+            val opacity = 0.12f + rnd.nextFloat() * 0.2f
+            for (y in y0 until y1) {
+                x += (rnd.nextFloat() - 0.5f) * 0.6f
+                val xi = x.toInt()
+                if (xi in 0 until src.width) {
+                    val i = y * src.width + xi
+                    out.pixels[i] = mixPixel(out.pixels[i], rgb(240, 240, 230), opacity)
+                }
+            }
+        }
+        return out
+    }
+
+    private fun stamp(img: Image, cx: Float, cy: Float, radius: Float, color: Int, opacity: Float) {
+        val r = radius.toInt() + 1
+        for (y in (cy.toInt() - r)..(cy.toInt() + r)) {
+            if (y !in 0 until img.height) continue
+            for (x in (cx.toInt() - r)..(cx.toInt() + r)) {
+                if (x !in 0 until img.width) continue
+                val d = sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy))
+                val a = (1f - smoothstep(radius * 0.5f, radius, d)) * opacity
+                if (a > 0f) {
+                    val i = y * img.width + x
+                    img.pixels[i] = mixPixel(img.pixels[i], color, a)
+                }
+            }
+        }
+    }
+
+    fun vignette(src: Image, amount: Float): Image {
+        if (amount <= 0f) return src
+        val cx = src.width / 2f
+        val cy = src.height / 2f
+        val out = IntArray(src.pixels.size)
+        for (y in 0 until src.height) {
+            val dy = (y - cy) / cy
+            for (x in 0 until src.width) {
+                val dx = (x - cx) / cx
+                val d = sqrt(dx * dx + dy * dy) / 1.4142f
+                val f = 1f - amount * 0.85f * smoothstep(0.3f, 1.0f, d)
+                val p = src.pixels[y * src.width + x]
+                out[y * src.width + x] = rgb((red(p) * f).toInt(), (green(p) * f).toInt(), (blue(p) * f).toInt())
+            }
+        }
+        return Image(src.width, src.height, out)
+    }
+
+    /** CRT-style horizontal scanlines. */
+    fun scanlines(src: Image, amount: Float): Image {
+        if (amount <= 0f) return src
+        val period = max(2, (src.longEdge / 360f).roundToInt())
+        val dark = 1f - amount * 0.4f
+        val out = src.copy()
+        for (y in 0 until src.height) {
+            if (y % period >= period / 2) continue
+            val row = y * src.width
+            for (x in 0 until src.width) {
+                val p = out.pixels[row + x]
+                out.pixels[row + x] = rgb((red(p) * dark).toInt(), (green(p) * dark).toInt(), (blue(p) * dark).toInt())
+            }
+        }
+        return out
+    }
+
+    /**
+     * Black cinema bars. Landscape photos are matted to 2.39:1; portrait photos
+     * get fixed bars so the subject keeps most of the frame.
+     */
+    fun letterbox(src: Image): Image {
+        val bar = if (src.width >= src.height) {
+            max(0, ((src.height - src.width / 2.39f) / 2f).roundToInt())
+        } else {
+            (src.height * 0.07f).roundToInt()
+        }
+        if (bar <= 0) return src
+        val out = src.copy()
+        val black = rgb(0, 0, 0)
+        out.pixels.fill(black, 0, bar * src.width)
+        out.pixels.fill(black, (src.height - bar) * src.width, src.pixels.size)
+        return out
+    }
+
+    private fun screen(a: Int, b: Int): Int {
+        val bb = clampInt(b, 0, 255)
+        return 255 - ((255 - a) * (255 - bb)) / 255
+    }
+}

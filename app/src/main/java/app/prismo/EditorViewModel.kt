@@ -1,0 +1,149 @@
+package app.prismo
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.prismo.PhotoIO.toBitmap
+import app.prismo.PhotoIO.toImage
+import app.prismo.imagefx.Analysis
+import app.prismo.imagefx.EditSettings
+import app.prismo.imagefx.Image
+import app.prismo.imagefx.Look
+import app.prismo.imagefx.Ops
+import app.prismo.imagefx.Renderer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class EditorUiState(
+    val original: Bitmap? = null,
+    val rendered: Bitmap? = null,
+    val settings: EditSettings = EditSettings(),
+    val analysis: Analysis? = null,
+    val analyzing: Boolean = false,
+    val loading: Boolean = false,
+    val saving: Boolean = false,
+    val thumbnails: Map<Look, Bitmap> = emptyMap(),
+    val message: String? = null,
+)
+
+class EditorViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val resolver = app.contentResolver
+    private val analyzer = PhotoAnalyzer()
+
+    private val _state = MutableStateFlow(EditorUiState())
+    val state: StateFlow<EditorUiState> = _state.asStateFlow()
+
+    private var sourceUri: Uri? = null
+    private val previewSource = MutableStateFlow<Image?>(null)
+    private var loadJob: Job? = null
+
+    init {
+        // Re-render the preview whenever the photo, the settings or the analysis change.
+        viewModelScope.launch {
+            combine(
+                previewSource,
+                _state.map { it.settings }.distinctUntilChanged(),
+                _state.map { it.analysis }.distinctUntilChanged(),
+            ) { image, settings, analysis -> Triple(image, settings, analysis) }
+                .collectLatest { (image, settings, analysis) ->
+                    if (image == null) return@collectLatest
+                    delay(16) // Let quick slider drags coalesce.
+                    val bitmap = withContext(Dispatchers.Default) {
+                        Renderer.render(image, settings, analysis ?: Analysis()).toBitmap()
+                    }
+                    _state.update { it.copy(rendered = bitmap) }
+                }
+        }
+    }
+
+    fun open(uri: Uri) {
+        loadJob?.cancel()
+        sourceUri = uri
+        _state.update {
+            it.copy(loading = true, analyzing = true, analysis = null, thumbnails = emptyMap(), rendered = null)
+        }
+        loadJob = viewModelScope.launch {
+            try {
+                val bitmap = withContext(Dispatchers.IO) { PhotoIO.decode(resolver, uri, PREVIEW_EDGE) }
+                val image = withContext(Dispatchers.Default) { bitmap.toImage() }
+                _state.update { it.copy(original = bitmap, loading = false) }
+                previewSource.value = image
+
+                launch { buildThumbnails(image) }
+
+                val analysis = analyzer.analyze(bitmap)
+                _state.update { it.copy(analysis = analysis, analyzing = false) }
+            } catch (e: Exception) {
+                _state.update { it.copy(loading = false, analyzing = false, message = "Couldn't open that photo") }
+            }
+        }
+    }
+
+    private suspend fun buildThumbnails(image: Image) {
+        val thumbs = withContext(Dispatchers.Default) {
+            val small = Ops.fit(image, THUMB_EDGE)
+            Look.entries.associateWith { look ->
+                Renderer.render(small, EditSettings().withLook(look).copy(letterbox = false), Analysis()).toBitmap()
+            }
+        }
+        _state.update { it.copy(thumbnails = thumbs) }
+    }
+
+    fun updateSettings(transform: (EditSettings) -> EditSettings) {
+        _state.update { it.copy(settings = transform(it.settings)) }
+    }
+
+    fun selectLook(look: Look) = updateSettings { it.withLook(look) }
+
+    fun reset() = updateSettings { EditSettings() }
+
+    fun consumeMessage() = _state.update { it.copy(message = null) }
+
+    /** Renders the edit at full resolution and saves it to the gallery. */
+    fun save() {
+        val uri = sourceUri ?: return
+        if (_state.value.saving) return
+        val settings = _state.value.settings
+        val analysis = _state.value.analysis ?: Analysis()
+        _state.update { it.copy(saving = true) }
+        viewModelScope.launch {
+            val message = try {
+                withContext(Dispatchers.Default) {
+                    val full = PhotoIO.decode(resolver, uri, EXPORT_EDGE).toImage()
+                    val out = Renderer.render(full, settings, analysis).toBitmap()
+                    withContext(Dispatchers.IO) { PhotoIO.saveToGallery(resolver, out) }
+                }
+                "Saved to Pictures/Prismo"
+            } catch (e: OutOfMemoryError) {
+                "Not enough memory to export this photo"
+            } catch (e: Exception) {
+                "Saving failed: ${e.message}"
+            }
+            _state.update { it.copy(saving = false, message = message) }
+        }
+    }
+
+    override fun onCleared() {
+        analyzer.close()
+    }
+
+    companion object {
+        const val PREVIEW_EDGE = 1440
+        const val EXPORT_EDGE = 3072
+        const val THUMB_EDGE = 200
+    }
+}
