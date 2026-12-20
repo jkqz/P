@@ -5,9 +5,15 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write # to publish releases from main
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      IS_RELEASE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      HAS_KEYSTORE: ${{ secrets.PRISMO_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -21,14 +27,41 @@ jobs:
       - name: Test the effects engine
         run: ./gradlew :imagefx:test
 
+      - name: Load the signing key
+        if: env.HAS_KEYSTORE == 'true'
+        run: |
+          echo "${{ secrets.PRISMO_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/prismo.jks"
+          echo "PRISMO_KEYSTORE_FILE=$RUNNER_TEMP/prismo.jks" >> "$GITHUB_ENV"
+          echo "PRISMO_KEYSTORE_PASSWORD=${{ secrets.PRISMO_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+
       - name: Build the APK
-        run: ./gradlew :app:assembleRelease
+        run: |
+          ./gradlew :app:assembleRelease \
+            -PbuildNumber=${{ github.run_number }} \
+            -PupdateRepo=${{ vars.PRISMO_UPDATE_REPO || github.repository }}
+          cp app/build/outputs/apk/release/app-release.apk "prismo-0.2.${{ github.run_number }}.apk"
 
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
           name: prismo-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: prismo-*.apk
+
+      # Every push to main becomes a release, which the in-app updater picks up.
+      - name: Publish a release
+        if: env.IS_RELEASE == 'true' && env.HAS_KEYSTORE == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.PRISMO_RELEASE_TOKEN || github.token }}
+          RELEASE_REPO: ${{ vars.PRISMO_UPDATE_REPO || github.repository }}
+        run: |
+          gh release create "v0.2.${{ github.run_number }}" "prismo-0.2.${{ github.run_number }}.apk" \
+            --repo "$RELEASE_REPO" \
+            --title "Prismo 0.2.${{ github.run_number }}" \
+            --notes "$(git log -1 --pretty=%s)"
+
+      - name: Explain why no release was published
+        if: env.IS_RELEASE == 'true' && env.HAS_KEYSTORE != 'true'
+        run: echo "::warning::No release published. Add the PRISMO_KEYSTORE_BASE64 and PRISMO_KEYSTORE_PASSWORD secrets (see README)."
 
   # Runs ML Kit face detection and person segmentation on real photos in an emulator.
   device-tests:

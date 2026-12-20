@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -70,10 +71,13 @@ import app.prismo.imagefx.EditSettings
 import app.prismo.imagefx.FacePrivacy
 import app.prismo.imagefx.FlareStyle
 import app.prismo.imagefx.Look
+import app.prismo.update.UpdateState
+import app.prismo.update.UpdateViewModel
 
 @Composable
-fun EditorScreen(viewModel: EditorViewModel) {
+fun EditorScreen(viewModel: EditorViewModel, updates: UpdateViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val updateState by updates.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.open(uri)
@@ -99,6 +103,7 @@ fun EditorScreen(viewModel: EditorViewModel) {
                 onReset = viewModel::reset,
                 onSave = viewModel::save,
             )
+            UpdateBanner(updateState, onUpdate = updates::update, onDismiss = updates::dismiss)
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (state.original == null && !state.loading) {
                     EmptyState(onPick = pickPhoto)
@@ -145,6 +150,44 @@ private fun TopBar(hasPhoto: Boolean, saving: Boolean, onOpen: () -> Unit, onRes
                 }
                 Text(if (saving) "Saving" else "Save")
             }
+        }
+    }
+}
+
+@Composable
+private fun UpdateBanner(state: UpdateState, onUpdate: () -> Unit, onDismiss: () -> Unit) {
+    if (state is UpdateState.None) return
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when (state) {
+                    is UpdateState.Available -> "Prismo ${state.info.versionName} is available"
+                    is UpdateState.Downloading -> "Downloading ${state.info.versionName}…"
+                    is UpdateState.NeedsPermission -> "Allow Prismo to install apps, then tap Update"
+                    is UpdateState.Installing -> "Installing ${state.info.versionName}…"
+                    is UpdateState.Failed -> "Update failed: ${state.reason}"
+                    UpdateState.None -> ""
+                },
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            when (state) {
+                is UpdateState.Available, is UpdateState.NeedsPermission, is UpdateState.Failed -> {
+                    TextButton(onClick = onDismiss) { Text("Later") }
+                    Button(onClick = onUpdate) { Text(if (state is UpdateState.Failed) "Retry" else "Update") }
+                }
+                else -> Unit
+            }
+        }
+        if (state is UpdateState.Downloading) {
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(progress = { state.progress }, modifier = Modifier.fillMaxWidth())
         }
     }
 }
