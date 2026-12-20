@@ -166,4 +166,18 @@ object Ops {
         val resized = resize(blurred, width, height)
         return FloatArray(width * height) { i -> green(resized.pixels[i]) / 255f }
     }
+
+    /** Bilinear sample at a fractional position, clamped to the edges. */
+    fun sample(src: Image, x: Float, y: Float): Int {
+        val fx = x.coerceIn(0f, (src.width - 1).toFloat())
+        val fy = y.coerceIn(0f, (src.height - 1).toFloat())
+        val x0 = fx.toInt()
+        val y0 = fy.toInt()
+        val x1 = min(x0 + 1, src.width - 1)
+        val y1 = min(y0 + 1, src.height - 1)
+        val p = src.pixels
+        val top = mixPixel(p[y0 * src.width + x0], p[y0 * src.width + x1], fx - x0)
+        val bottom = mixPixel(p[y1 * src.width + x0], p[y1 * src.width + x1], fx - x0)
+        return mixPixel(top, bottom, fy - y0)
+    }
 }

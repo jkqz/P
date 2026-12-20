@@ -135,4 +135,59 @@ class EffectsTest {
             assertEquals(img.height, out.height)
         }
     }
+
+    @Test
+    fun motionBlurOnlySmearsAlongItsDirection() {
+        // Vertical stripes: a horizontal blur averages them, a vertical blur leaves them.
+        val stripes = Image(64, 64, IntArray(64 * 64) { i -> if ((i % 64) / 4 % 2 == 0) rgb(255, 255, 255) else rgb(0, 0, 0) })
+        val horizontal = MotionFx.motionBlur(stripes, 16f, 0f)
+        val vertical = MotionFx.motionBlur(stripes, 16f, 0.5f)
+        assertTrue(meanAbsDiff(stripes, horizontal, 8, 8, 56, 56) > 100)
+        assertTrue(meanAbsDiff(stripes, vertical, 8, 8, 56, 56) < 5)
+    }
+
+    @Test
+    fun zoomBlurLeavesTheCentreAlone() {
+        val img = testCard()
+        val out = MotionFx.zoomBlur(img, 0.3f, 0.5f, 0.5f)
+        assertTrue(meanAbsDiff(img, out, 31, 23, 33, 25) < meanAbsDiff(img, out, 0, 0, 10, 10))
+    }
+
+    @Test
+    fun flareBrightensAroundItsSource() {
+        val dark = Image(120, 80, IntArray(120 * 80) { rgb(20, 20, 30) })
+        for (style in FlareStyle.entries.filter { it != FlareStyle.OFF }) {
+            val out = LightFx.lensFlare(dark, style, 1f, 0.25f, 0.25f)
+            assertTrue(red(out[30, 20]) > 150, "$style source is not bright")
+            assertTrue(red(out[30, 20]) > red(out[110, 75]), "$style is not centred on its source")
+        }
+    }
+
+    @Test
+    fun brightestSpotFindsTheLight() {
+        val img = Image(100, 100, IntArray(100 * 100) { i ->
+            val x = i % 100
+            val y = i / 100
+            if (x in 10..25 && y in 60..75) rgb(255, 255, 255) else rgb(40, 40, 40)
+        })
+        val (x, y) = LightFx.brightestSpot(img)
+        assertTrue(x in 0.05f..0.3f && y in 0.55f..0.8f, "found ($x, $y)")
+    }
+
+    @Test
+    fun lightEffectsOnlyBrighten() {
+        val img = testCard()
+        for (out in listOf(LightFx.lightLeak(img, 1f), LightFx.halation(img, 1f), LightFx.holographic(img, 1f))) {
+            for (i in img.pixels.indices) {
+                assertTrue(red(out.pixels[i]) >= red(img.pixels[i]) && blue(out.pixels[i]) >= blue(img.pixels[i]))
+            }
+        }
+    }
+
+    @Test
+    fun glitchAndPrismKeepSize() {
+        val img = testCard()
+        assertNotEquals(img.pixels.toList(), MotionFx.glitch(img, 1f).pixels.toList())
+        assertNotEquals(img.pixels.toList(), MotionFx.prism(img, 1f).pixels.toList())
+    }
 }

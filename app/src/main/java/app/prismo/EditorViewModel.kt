@@ -74,7 +74,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         loadJob?.cancel()
         sourceUri = uri
         _state.update {
-            it.copy(loading = true, analyzing = true, analysis = null, thumbnails = emptyMap(), rendered = null)
+            it.copy(
+                loading = true,
+                analyzing = true,
+                analysis = null,
+                thumbnails = emptyMap(),
+                rendered = null,
+                // A flare placed on the previous photo would land somewhere random on this one.
+                settings = it.settings.copy(flareX = null, flareY = null),
+            )
         }
         loadJob = viewModelScope.launch {
             try {
