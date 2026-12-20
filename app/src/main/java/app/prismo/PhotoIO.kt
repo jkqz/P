@@ -39,12 +39,17 @@ object PhotoIO {
 
     fun Image.toBitmap(): Bitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
 
-    /** Saves a JPEG into Pictures/Prismo and returns its content URI. */
-    fun saveToGallery(resolver: ContentResolver, bitmap: Bitmap): Uri {
-        val name = "Prismo_${System.currentTimeMillis()}.jpg"
+    /** Saves the photo into Pictures/Prismo and returns its content URI. */
+    fun saveToGallery(
+        resolver: ContentResolver,
+        bitmap: Bitmap,
+        format: ExportFormat = ExportFormat.JPEG,
+        quality: Int = 95,
+    ): Uri {
+        val name = "Prismo_${System.currentTimeMillis()}.${format.extension}"
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.MIME_TYPE, format.mimeType)
             put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Prismo")
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
@@ -53,7 +58,7 @@ object PhotoIO {
         try {
             resolver.openOutputStream(uri).use { out ->
                 requireNotNull(out) { "Could not open the gallery entry" }
-                check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)) { "JPEG encoding failed" }
+                check(bitmap.compress(format.compressFormat, quality, out)) { "${format.label} encoding failed" }
             }
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)

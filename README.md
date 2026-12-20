@@ -37,9 +37,24 @@ leaks; holographic rainbow sheen.
 **Effects**: film grain, dust & scratches, chromatic aberration, prism split,
 glitch, vignette, scanlines, cinema bars.
 
-Hold the photo to compare with the original. **Save** renders at up to 3072 px
-and writes a JPEG to `Pictures/Prismo`. You can also share a photo to Prismo
-or pick it from "Edit with".
+**Editing**
+
+- Undo and redo every change; a slider drag counts as one step.
+- Compare: hold the photo for a quick look at the original, or turn on the
+  split view and drag the divider between before and after.
+- Crop with aspect ratios (free, original, 1:1, 4:5, 9:16, 16:9, 3:2, 2:3),
+  rotate in 90° steps, mirror, and straighten up to ±45° without empty corners.
+  Effects are applied after the crop, so vignettes and bars sit in the final frame.
+- Look intensity turns a whole look up or down: its colour grade and every
+  effect it loaded. Your own tweaks on top are kept.
+- Save your current edit as one of "Your looks", previewed on the photo, and
+  apply it to other photos. Long-press to delete.
+- Double-tap a slider's name to reset it.
+
+**Export**: Max (4096 px), High (3072 px), Medium (2048 px) or Social (1080 px),
+as JPEG, PNG or WebP with a quality setting, into `Pictures/Prismo`. Share
+straight from the confirmation. You can also share a photo to Prismo or pick
+it from "Edit with".
 
 ## Project layout
 

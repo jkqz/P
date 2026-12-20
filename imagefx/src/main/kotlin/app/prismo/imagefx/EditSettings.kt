@@ -55,10 +55,12 @@ data class EditSettings(
     val vignette: Float = 0f,
     val scanlines: Float = 0f,
     val letterbox: Boolean = false,
+    /** Crop, rotation and flip, applied before every effect. */
+    val geometry: Geometry = Geometry(),
 ) {
     /**
      * Switches to [look] and loads the effects that suit it, the way preset-based
-     * editors do. Privacy, background blur and a placed flare position are kept.
+     * editors do. Privacy, background blur, the crop and a placed flare position are kept.
      */
     fun withLook(look: Look): EditSettings {
         val base = EditSettings(
@@ -70,6 +72,7 @@ data class EditSettings(
             blurAngle = blurAngle,
             flareX = flareX,
             flareY = flareY,
+            geometry = geometry,
         )
         return when (look) {
             Look.NONE -> base
