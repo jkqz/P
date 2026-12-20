@@ -6,25 +6,36 @@ Everything runs on the phone; no photo leaves the device.
 
 ## What it does
 
-**Looks** (each one also loads matching texture effects, which you can then tweak)
+**Looks** (each one also loads matching effects, which you can then tweak)
 
 | Look | Feel |
 | --- | --- |
-| Cinematic | Teal shadows, warm highlights, soft S-curve, cinema bars |
-| Faded film | Muted, cool, lifted blacks, haze and grain, like an expired roll |
+| Cinematic | Teal shadows, warm highlights, soft S-curve, cinema bars, anamorphic flare |
+| Faded film | Muted, cool, lifted blacks, haze, halation and a light leak |
 | Dystopian | Bleached, sickly green-yellow, crushed blacks, heavy grain, dust and scratches |
-| Cyberpunk | Neon gradient map (violet, magenta, cyan), bloom, RGB fringing, scanlines |
+| Cyberpunk | Neon gradient map (violet, magenta, cyan), bloom, RGB fringing, scanlines, blue streak flare |
+| Vaporwave | Pastel pink and teal, holographic sheen, prism split |
+| Matrix | Phosphor green, glitches, scanlines |
+| Golden hour | Warm sunset tones, halo flare, light leak |
+| Arctic | Cold, desaturated, icy shadows, starburst |
+| Infrared | False-colour infrared film with halation |
 | Noir | Hard black and white with grain |
 
-**Privacy & blur**
+**Blur**
 
 - Hide faces: every detected face is blurred or pixelated (ML Kit face detection).
-- Background blur: the person stays sharp and the background melts away
-  (ML Kit selfie segmentation). With no person found, it softens the whole photo.
+- Background blur in three styles: lens (round, like portrait mode), motion
+  (directional streaks at any angle) and zoom (a burst toward the subject).
+  The person stays sharp (ML Kit selfie segmentation); with no person found,
+  the whole photo is blurred.
 - Dreamy haze: a Pro-Mist style glow.
 
-**Effects**: film grain, dust & scratches, neon glow, chromatic aberration,
-vignette, scanlines, cinema bars.
+**Light**: lens flares (anamorphic streak, prism ghosts, starburst, halo ring)
+that sit on the brightest spot or wherever you tap; neon glow; halation; light
+leaks; holographic rainbow sheen.
+
+**Effects**: film grain, dust & scratches, chromatic aberration, prism split,
+glitch, vignette, scanlines, cinema bars.
 
 Hold the photo to compare with the original. **Save** renders at up to 3072 px
 and writes a JPEG to `Pictures/Prismo`. You can also share a photo to Prismo

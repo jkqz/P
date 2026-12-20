@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,14 +57,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.prismo.EditorUiState
 import app.prismo.EditorViewModel
+import app.prismo.imagefx.BlurMode
 import app.prismo.imagefx.EditSettings
 import app.prismo.imagefx.FacePrivacy
+import app.prismo.imagefx.FlareStyle
 import app.prismo.imagefx.Look
 
 @Composable
@@ -97,7 +103,11 @@ fun EditorScreen(viewModel: EditorViewModel) {
                 if (state.original == null && !state.loading) {
                     EmptyState(onPick = pickPhoto)
                 } else {
-                    PhotoPreview(state)
+                    PhotoPreview(state, onTap = { x, y ->
+                        if (state.settings.flare != FlareStyle.OFF) {
+                            viewModel.updateSettings { it.copy(flareX = x, flareY = y) }
+                        }
+                    })
                 }
             }
             if (state.original != null) {
@@ -155,19 +165,35 @@ private fun EmptyState(onPick: () -> Unit) {
 }
 
 @Composable
-private fun PhotoPreview(state: EditorUiState) {
+private fun PhotoPreview(state: EditorUiState, onTap: (Float, Float) -> Unit) {
     var showOriginal by remember { mutableStateOf(false) }
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
     val bitmap = if (showOriginal) state.original else state.rendered ?: state.original
+    val currentOnTap by rememberUpdatedState(onTap)
+    val currentBitmap by rememberUpdatedState(state.original)
     Box(
         Modifier
             .fillMaxSize()
             .padding(12.dp)
+            .onSizeChanged { boxSize = it }
             .pointerInput(Unit) {
-                detectTapGestures(onPress = {
-                    showOriginal = true
-                    tryAwaitRelease()
-                    showOriginal = false
-                })
+                detectTapGestures(
+                    onPress = {
+                        showOriginal = true
+                        tryAwaitRelease()
+                        showOriginal = false
+                    },
+                    onTap = { offset ->
+                        // Map the tap from the letterboxed view into normalized photo coordinates.
+                        val img = currentBitmap ?: return@detectTapGestures
+                        val scale = minOf(boxSize.width.toFloat() / img.width, boxSize.height.toFloat() / img.height)
+                        val left = (boxSize.width - img.width * scale) / 2f
+                        val top = (boxSize.height - img.height * scale) / 2f
+                        val x = (offset.x - left) / (img.width * scale)
+                        val y = (offset.y - top) / (img.height * scale)
+                        if (x in 0f..1f && y in 0f..1f) currentOnTap(x, y)
+                    },
+                )
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -182,7 +208,11 @@ private fun PhotoPreview(state: EditorUiState) {
             CircularProgressIndicator()
         }
         Text(
-            if (showOriginal) "Original" else "Hold to compare",
+            when {
+                showOriginal -> "Original"
+                state.settings.flare != FlareStyle.OFF -> "Tap to move the flare · hold to compare"
+                else -> "Hold to compare"
+            },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(8.dp)
@@ -194,7 +224,7 @@ private fun PhotoPreview(state: EditorUiState) {
     }
 }
 
-private enum class PanelTab(val label: String) { LOOKS("Looks"), PRIVACY("Privacy & blur"), EFFECTS("Effects") }
+private enum class PanelTab(val label: String) { LOOKS("Looks"), PRIVACY("Blur"), LIGHT("Light"), EFFECTS("Effects") }
 
 @Composable
 private fun ControlPanel(
@@ -222,6 +252,7 @@ private fun ControlPanel(
             when (PanelTab.entries[tab]) {
                 PanelTab.LOOKS -> LooksTab(state, onLook, onChange)
                 PanelTab.PRIVACY -> PrivacyTab(state, onChange)
+                PanelTab.LIGHT -> LightTab(state.settings, onChange)
                 PanelTab.EFFECTS -> EffectsTab(state.settings, onChange)
             }
         }
@@ -289,15 +320,7 @@ private fun PrivacyTab(state: EditorUiState, onChange: ((EditSettings) -> EditSe
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FacePrivacy.entries.forEach { mode ->
-            FilterChip(
-                selected = s.facePrivacy == mode,
-                onClick = { onChange { it.copy(facePrivacy = mode) } },
-                label = { Text(mode.label) },
-            )
-        }
-    }
+    ChipRow(FacePrivacy.entries, s.facePrivacy, { it.label }) { mode -> onChange { it.copy(facePrivacy = mode) } }
     if (s.facePrivacy != FacePrivacy.OFF) {
         LabeledSlider("Strength", s.faceStrength) { v -> onChange { it.copy(faceStrength = v) } }
     }
@@ -311,7 +334,13 @@ private fun PrivacyTab(state: EditorUiState, onChange: ((EditSettings) -> EditSe
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+    ChipRow(BlurMode.entries, s.blurMode, { it.label }) { mode -> onChange { it.copy(blurMode = mode) } }
     LabeledSlider("Background blur", s.backgroundBlur) { v -> onChange { it.copy(backgroundBlur = v) } }
+    if (s.blurMode == BlurMode.MOTION) {
+        LabeledSlider("Direction", s.blurAngle, valueText = "${(s.blurAngle * 180).toInt()}°") { v ->
+            onChange { it.copy(blurAngle = v) }
+        }
+    }
     LabeledSlider("Dreamy haze", s.haze) { v -> onChange { it.copy(haze = v) } }
 }
 
@@ -319,8 +348,9 @@ private fun PrivacyTab(state: EditorUiState, onChange: ((EditSettings) -> EditSe
 private fun EffectsTab(s: EditSettings, onChange: ((EditSettings) -> EditSettings) -> Unit) {
     LabeledSlider("Film grain", s.grain) { v -> onChange { it.copy(grain = v) } }
     LabeledSlider("Dust & scratches", s.dust) { v -> onChange { it.copy(dust = v) } }
-    LabeledSlider("Neon glow", s.glow) { v -> onChange { it.copy(glow = v) } }
     LabeledSlider("Chromatic aberration", s.chromatic) { v -> onChange { it.copy(chromatic = v) } }
+    LabeledSlider("Prism split", s.prism) { v -> onChange { it.copy(prism = v) } }
+    LabeledSlider("Glitch", s.glitch) { v -> onChange { it.copy(glitch = v) } }
     LabeledSlider("Vignette", s.vignette) { v -> onChange { it.copy(vignette = v) } }
     LabeledSlider("Scanlines", s.scanlines) { v -> onChange { it.copy(scanlines = v) } }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -330,17 +360,61 @@ private fun EffectsTab(s: EditSettings, onChange: ((EditSettings) -> EditSetting
 }
 
 @Composable
+private fun LightTab(s: EditSettings, onChange: ((EditSettings) -> EditSettings) -> Unit) {
+    SectionTitle("Lens flare")
+    ChipRow(FlareStyle.entries, s.flare, { it.label }) { style -> onChange { it.copy(flare = style) } }
+    if (s.flare != FlareStyle.OFF) {
+        LabeledSlider("Flare strength", s.flareAmount) { v -> onChange { it.copy(flareAmount = v) } }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (s.flareX == null) "Placed on the brightest spot. Tap the photo to move it."
+                else "Placed where you tapped.",
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (s.flareX != null) {
+                TextButton(onClick = { onChange { it.copy(flareX = null, flareY = null) } }) { Text("Auto") }
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    SectionTitle("Glow & light")
+    LabeledSlider("Neon glow", s.glow) { v -> onChange { it.copy(glow = v) } }
+    LabeledSlider("Halation", s.halation) { v -> onChange { it.copy(halation = v) } }
+    LabeledSlider("Light leak", s.lightLeak) { v -> onChange { it.copy(lightLeak = v) } }
+    LabeledSlider("Holographic", s.holo) { v -> onChange { it.copy(holo = v) } }
+}
+
+@Composable
+private fun <T> ChipRow(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+    ) {
+        options.forEach { option ->
+            FilterChip(selected = option == selected, onClick = { onSelect(option) }, label = { Text(label(option)) })
+        }
+    }
+}
+
+@Composable
 private fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 4.dp))
 }
 
 @Composable
-private fun LabeledSlider(label: String, value: Float, onValueChange: (Float) -> Unit) {
+private fun LabeledSlider(
+    label: String,
+    value: Float,
+    valueText: String = "${(value * 100).toInt()}",
+    onValueChange: (Float) -> Unit,
+) {
     Column(Modifier.fillMaxWidth()) {
         Row {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Text(
-                "${(value * 100).toInt()}",
+                valueText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
