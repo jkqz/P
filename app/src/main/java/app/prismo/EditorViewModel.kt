@@ -81,14 +81,16 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 thumbnails = emptyMap(),
                 rendered = null,
                 // A flare placed on the previous photo would land somewhere random on this one.
-                settings = it.settings.copy(flareX = null, flareY = null),
+                settings = it.settings.copy(flareX = null, flareY = null, stampDate = null),
             )
         }
         loadJob = viewModelScope.launch {
             try {
                 val bitmap = withContext(Dispatchers.IO) { PhotoIO.decode(resolver, uri, PREVIEW_EDGE) }
                 val image = withContext(Dispatchers.Default) { bitmap.toImage() }
-                _state.update { it.copy(original = bitmap, loading = false) }
+                // Date stamps print the day the photo was taken, when the photo says.
+                val taken = withContext(Dispatchers.IO) { PhotoIO.captureDate(resolver, uri) }
+                _state.update { it.copy(original = bitmap, loading = false, settings = it.settings.copy(stampDate = taken)) }
                 previewSource.value = image
 
                 launch { buildThumbnails(image) }
@@ -117,7 +119,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectLook(look: Look) = updateSettings { it.withLook(look) }
 
-    fun reset() = updateSettings { EditSettings() }
+    fun reset() = updateSettings { EditSettings(stampDate = it.stampDate) }
 
     fun consumeMessage() = _state.update { it.copy(message = null) }
 

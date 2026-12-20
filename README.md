@@ -20,6 +20,14 @@ Everything runs on the phone; no photo leaves the device.
 | Arctic | Cold, desaturated, icy shadows, starburst |
 | Infrared | False-colour infrared film with halation |
 | Noir | Hard black and white with grain |
+| Dreamy | Soft pastel, lilac shadows, bokeh orbs, sparkles, glow |
+| Camcorder | Hot home-video colour, VHS tape smear, viewfinder overlay, date stamp |
+| Rain city | Teal night streets with sodium highlights, shot through a rainy window |
+| Disposable | Warm flash-lit film, halation, orange date imprint |
+
+**Duotone**: map the photo onto two colours (Mono, Neon, Acid, Inferno, Ice,
+Blood). Turn on *Background only* to keep the person in natural colour, for
+a colour-pop edit.
 
 **Blur**
 
@@ -32,10 +40,14 @@ Everything runs on the phone; no photo leaves the device.
 
 **Light**: lens flares (anamorphic streak, prism ghosts, starburst, halo ring)
 that sit on the brightest spot or wherever you tap; neon glow; halation; light
-leaks; holographic rainbow sheen.
+leaks; holographic rainbow sheen; sparkles (star glints on highlights plus
+glitter); bokeh orbs that keep clear of the person; mirrored double exposure.
 
 **Effects**: film grain, dust & scratches, chromatic aberration, prism split,
-glitch, vignette, scanlines, cinema bars.
+glitch, vignette, scanlines, cinema bars, rain on glass (fogged window with
+refracting droplets), VHS tape. Date stamps print the day the photo was taken
+(camcorder text or glowing orange film digits). Frames: 35mm film strip,
+instant photo border, camcorder viewfinder.
 
 Hold the photo to compare with the original. **Save** renders at up to 3072 px
 and writes a JPEG to `Pictures/Prismo`. You can also share a photo to Prismo

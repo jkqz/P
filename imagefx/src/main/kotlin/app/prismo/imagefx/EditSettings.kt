@@ -55,6 +55,22 @@ data class EditSettings(
     val vignette: Float = 0f,
     val scanlines: Float = 0f,
     val letterbox: Boolean = false,
+    // Colour
+    val duotone: Duotone = Duotone.OFF,
+    val duotoneAmount: Float = 0.85f,
+    /** Keep the detected person in natural colour and only tone the background. */
+    val duotoneBackgroundOnly: Boolean = false,
+    // Dreamy
+    val sparkle: Float = 0f,
+    val bokeh: Float = 0f,
+    val echo: Float = 0f,
+    val rain: Float = 0f,
+    // Retro
+    val vhs: Float = 0f,
+    val dateStamp: DateStamp = DateStamp.OFF,
+    /** Date printed by [dateStamp]. Null prints the current date. */
+    val stampDate: StampDate? = null,
+    val frame: FrameStyle = FrameStyle.OFF,
 ) {
     /**
      * Switches to [look] and loads the effects that suit it, the way preset-based
@@ -70,6 +86,7 @@ data class EditSettings(
             blurAngle = blurAngle,
             flareX = flareX,
             flareY = flareY,
+            stampDate = stampDate,
         )
         return when (look) {
             Look.NONE -> base
@@ -106,6 +123,20 @@ data class EditSettings(
             )
             Look.NOIR -> base.copy(
                 glow = 0.1f, grain = 0.55f, dust = 0.2f, vignette = 0.6f,
+            )
+            Look.DREAMY -> base.copy(
+                haze = 0.3f, glow = 0.35f, halation = 0.2f, bokeh = 0.55f, sparkle = 0.45f, grain = 0.12f,
+            )
+            Look.CAMCORDER -> base.copy(
+                vhs = 0.6f, scanlines = 0.15f, grain = 0.15f, vignette = 0.2f,
+                dateStamp = DateStamp.CAMCORDER, frame = FrameStyle.VIEWFINDER,
+            )
+            Look.RAIN_CITY -> base.copy(
+                rain = 0.6f, bokeh = 0.3f, glow = 0.35f, grain = 0.25f, vignette = 0.45f, halation = 0.15f,
+            )
+            Look.DISPOSABLE -> base.copy(
+                halation = 0.25f, grain = 0.35f, dust = 0.1f, vignette = 0.3f, lightLeak = 0.15f,
+                dateStamp = DateStamp.FILM,
             )
         }
     }
