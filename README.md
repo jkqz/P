@@ -75,3 +75,26 @@ Needs JDK 17 and the Android SDK (API 35).
 Every push also builds an installable APK on GitHub Actions: open the run under
 **Actions → Android build** and download the `prismo-apk` artifact. That APK is
 signed with a debug key, which is fine for sideloading but not for the Play Store.
+
+## In-app updates
+
+Every push to `main` publishes a GitHub release (`v0.2.<build>`) with a signed
+APK. When the app starts it checks the latest release; if it is newer, a banner
+offers **Update**, which downloads the APK and hands it to Android's installer.
+The first time, Android asks you to allow Prismo to install apps.
+
+Setup, once:
+
+1. Add two repository secrets under **Settings → Secrets and variables → Actions**:
+   `PRISMO_KEYSTORE_BASE64` (the release keystore, base64-encoded) and
+   `PRISMO_KEYSTORE_PASSWORD`. Every release must be signed with this same key,
+   or Android refuses to install it over the old version. Keep a backup of it.
+2. The phone must be able to read the releases without signing in, so the
+   releases have to live in a public repo. Either make this repo public, or
+   create a public repo for releases only and set:
+   - repository variable `PRISMO_UPDATE_REPO` to `owner/name` of that repo, and
+   - repository secret `PRISMO_RELEASE_TOKEN` to a fine-grained token with
+     "Contents: read and write" on that repo.
+
+Builds signed with another key (such as earlier test builds) can't be updated
+in place: uninstall them once and install a release.
