@@ -284,14 +284,13 @@ private fun TopBar(
                 )
             }
             IconButton(onClick = onReset) { Icon(Icons.Filled.Refresh, contentDescription = "Clear all effects") }
-            Spacer(Modifier.width(4.dp))
-            Button(onClick = onExport, enabled = !state.saving, contentPadding = PaddingValues(horizontal = 18.dp)) {
+            Button(onClick = onExport, enabled = !state.saving, contentPadding = PaddingValues(horizontal = 14.dp)) {
                 if (state.saving) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.Black)
                     Spacer(Modifier.width(8.dp))
                     Text("Saving")
                 } else {
-                    Text("Export", fontWeight = FontWeight.SemiBold)
+                    Text("Export", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -755,37 +754,43 @@ private fun PrivacyTab(
 ) {
     val s = state.settings
     val analysis = state.analysis
-    SectionTitle("Hide faces")
-    Text(
-        when {
-            state.analyzing -> "Looking for faces…"
-            analysis == null || analysis.faces.isEmpty() -> "No faces found in this photo"
-            analysis.faces.size == 1 -> "1 face found"
-            else -> "${analysis.faces.size} faces found"
-        },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    ChipRow(FacePrivacy.entries, s.facePrivacy, { it.label }) { mode -> onChange { it.copy(facePrivacy = mode) } }
-    if (s.facePrivacy != FacePrivacy.OFF && s.facePrivacy != FacePrivacy.SOLID) {
-        LabeledSlider("Strength", s.faceStrength) { v -> onChange { it.copy(faceStrength = v) } }
-    }
-    ToolChip("Choose faces or draw areas", tool == BlurTool.FACES) { on -> onTool(if (on) BlurTool.FACES else BlurTool.NONE) }
-    Spacer(Modifier.height(8.dp))
-    SectionTitle("Background")
-    val noPerson = !state.analyzing && analysis?.personMask == null
-    if (noPerson) {
+    // While a tool is on, show only its own controls, so they fit without scrolling.
+    if (tool != BlurTool.CUTOUT) {
+        SectionTitle("Hide faces")
         Text(
-            "No person found, so blur softens the whole photo",
+            when {
+                state.analyzing -> "Looking for faces…"
+                analysis == null || analysis.faces.isEmpty() -> "No faces found in this photo"
+                analysis.faces.size == 1 -> "1 face found"
+                else -> "${analysis.faces.size} faces found"
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        ChipRow(FacePrivacy.entries, s.facePrivacy, { it.label }) { mode -> onChange { it.copy(facePrivacy = mode) } }
+        if (s.facePrivacy != FacePrivacy.OFF && s.facePrivacy != FacePrivacy.SOLID) {
+            LabeledSlider("Strength", s.faceStrength) { v -> onChange { it.copy(faceStrength = v) } }
+        }
+        ToolChip("Choose faces or draw areas", tool == BlurTool.FACES) { on -> onTool(if (on) BlurTool.FACES else BlurTool.NONE) }
     }
-    ChipRow(BlurMode.entries, s.blurMode, { it.label }) { mode -> onChange { it.copy(blurMode = mode) } }
-    LabeledSlider("Background blur", s.backgroundBlur) { v -> onChange { it.copy(backgroundBlur = v) } }
-    if (s.blurMode == BlurMode.MOTION) {
-        LabeledSlider("Direction", s.blurAngle, valueText = "${(s.blurAngle * 180).toInt()}°") { v ->
-            onChange { it.copy(blurAngle = v) }
+    if (tool == BlurTool.FACES) return
+    if (tool == BlurTool.NONE) {
+        Spacer(Modifier.height(8.dp))
+        SectionTitle("Background")
+        val noPerson = !state.analyzing && analysis?.personMask == null
+        if (noPerson) {
+            Text(
+                "No person found, so blur softens the whole photo",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        ChipRow(BlurMode.entries, s.blurMode, { it.label }) { mode -> onChange { it.copy(blurMode = mode) } }
+        LabeledSlider("Background blur", s.backgroundBlur) { v -> onChange { it.copy(backgroundBlur = v) } }
+        if (s.blurMode == BlurMode.MOTION) {
+            LabeledSlider("Direction", s.blurAngle, valueText = "${(s.blurAngle * 180).toInt()}°") { v ->
+                onChange { it.copy(blurAngle = v) }
+            }
         }
     }
     ToolChip("Fix the cutout by hand", tool == BlurTool.CUTOUT) { on -> onTool(if (on) BlurTool.CUTOUT else BlurTool.NONE) }
@@ -804,6 +809,7 @@ private fun PrivacyTab(
         LabeledSlider("Brush size", brushSize, valueRange = 0.008f..0.12f, valueText = "${(brushSize * 100 / 0.12f).toInt()}") { v ->
             onBrushSize(v)
         }
+        return
     }
     LabeledSlider("Dreamy haze", s.haze) { v -> onChange { it.copy(haze = v) } }
 }

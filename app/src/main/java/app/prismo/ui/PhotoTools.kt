@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -87,9 +88,18 @@ private fun PhotoWithTools(
         return
     }
     var size by remember { mutableStateOf(IntSize.Zero) }
+    // The hint covers part of the photo, so it goes away once the tool is in use.
+    var used by remember(hint) { mutableStateOf(false) }
+    val markUsed by rememberUpdatedState { used = true }
     val current by rememberUpdatedState(bitmap)
     val photo = remember { { fittedRect(size, current.width, current.height) } }
-    Box(Modifier.fillMaxSize().padding(12.dp).onSizeChanged { size = it }.gestures(photo)) {
+    val touches = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            markUsed()
+        }
+    }
+    Box(Modifier.fillMaxSize().padding(12.dp).onSizeChanged { size = it }.then(touches).gestures(photo)) {
         Image(
             bitmap.asImageBitmap(),
             contentDescription = description,
@@ -97,7 +107,7 @@ private fun PhotoWithTools(
             modifier = Modifier.fillMaxSize(),
         )
         Canvas(Modifier.fillMaxSize()) { overlay(photo()) }
-        Hint(hint, Modifier.align(Alignment.BottomCenter))
+        if (!used) Hint(hint, Modifier.align(Alignment.BottomCenter))
     }
 }
 

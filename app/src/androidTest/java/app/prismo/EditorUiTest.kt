@@ -59,8 +59,10 @@ class EditorUiTest {
 
     private fun screenshot(name: String) {
         compose.waitForIdle()
-        // Let the last render reach the screen.
+        // Give the render time to finish, then let Compose draw it: under test it only draws when asked.
         Thread.sleep(1200)
+        compose.waitForIdle()
+        Thread.sleep(300)
         saveImage(instrumentation.uiAutomation.takeScreenshot(), "%02d-%s.png".format(++shots, name), "PrismoTest")
     }
 
@@ -125,11 +127,17 @@ class EditorUiTest {
             compose.onNodeWithText("Fix the cutout by hand").performScrollTo().performClick()
             compose.waitUntil(20_000) { viewModel.state.value.cutout != null }
             screenshot("cutout-before")
+            val before = viewModel.state.value.cutout
             compose.onNodeWithContentDescription("Fix the cutout").performTouchInput {
                 swipe(at(0.1f, 0.8f), at(0.4f, 0.8f), 400)
             }
             compose.waitUntil(5_000) { settings().maskStrokes.size == 1 }
             assertTrue(settings().maskStrokes[0].add)
+            // The pink overlay has to follow the stroke: left of the player was background before.
+            compose.waitUntil(20_000) { viewModel.state.value.cutout !== before }
+            fun tint(b: Bitmap) = android.graphics.Color.alpha(b.getPixel((b.width * 0.25f).toInt(), (b.height * 0.8f).toInt()))
+            assertTrue("already tinted", tint(before!!) < 20)
+            assertTrue("stroke not shown", tint(viewModel.state.value.cutout!!) > 100)
             screenshot("cutout-painted")
             compose.onNodeWithText("Done").performScrollTo().performClick()
             screenshot("cutout-result")
