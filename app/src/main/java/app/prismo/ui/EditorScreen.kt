@@ -509,6 +509,8 @@ private fun LooksTab(state: EditorUiState, viewModel: EditorViewModel) {
             onReset = { viewModel.setLookIntensity(1f) },
         ) { v -> viewModel.setLookIntensity(v) }
     }
+    Spacer(Modifier.height(8.dp))
+    DuotoneControls(state, viewModel::updateSettings)
     Spacer(Modifier.height(10.dp))
     SectionTitle("Your looks")
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
@@ -630,8 +632,6 @@ private fun LookTile(
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    Spacer(Modifier.height(8.dp))
-    DuotoneControls(state, onChange)
 }
 
 @Composable
