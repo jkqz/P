@@ -10,10 +10,12 @@ import androidx.activity.viewModels
 import androidx.core.content.IntentCompat
 import app.prismo.ui.EditorScreen
 import app.prismo.ui.PrismoTheme
+import app.prismo.update.UpdateViewModel
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: EditorViewModel by viewModels()
+    private val updates: UpdateViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -21,7 +23,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIncoming(intent)
         setContent {
             PrismoTheme {
-                EditorScreen(viewModel)
+                EditorScreen(viewModel, updates)
             }
         }
     }

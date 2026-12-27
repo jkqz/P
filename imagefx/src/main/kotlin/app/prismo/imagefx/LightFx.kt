@@ -29,17 +29,23 @@ internal class LightLayer(val width: Int, val height: Int) {
         b[i] += intensity * color[2]
     }
 
-    /** Loops over the pixels within [radius] of (cx, cy) and passes the distance. */
-    inline fun around(cx: Float, cy: Float, radius: Float, body: (i: Int, dx: Float, dy: Float, d: Float) -> Unit) {
+    /**
+     * Loops over the pixels within [radius] of (cx, cy) and passes the distance.
+     * Rows run in parallel; [body] must only write to pixel `i`.
+     */
+    inline fun around(cx: Float, cy: Float, radius: Float, crossinline body: (i: Int, dx: Float, dy: Float, d: Float) -> Unit) {
         val x0 = max(0, (cx - radius).toInt())
         val x1 = min(width - 1, (cx + radius).toInt() + 1)
         val y0 = max(0, (cy - radius).toInt())
         val y1 = min(height - 1, (cy + radius).toInt() + 1)
-        for (y in y0..y1) {
-            val dy = y - cy
-            for (x in x0..x1) {
-                val dx = x - cx
-                body(y * width + x, dx, dy, sqrt(dx * dx + dy * dy))
+        if (x1 < x0 || y1 < y0) return
+        Parallel.ranges(y1 - y0 + 1, x1 - x0 + 1) { a, b ->
+            for (y in y0 + a until y0 + b) {
+                val dy = y - cy
+                for (x in x0..x1) {
+                    val dx = x - cx
+                    body(y * width + x, dx, dy, sqrt(dx * dx + dy * dy))
+                }
             }
         }
     }
@@ -58,7 +64,7 @@ internal class LightLayer(val width: Int, val height: Int) {
             xs1[x] = min(xs0[x] + 1, width - 1)
             txs[x] = fx - xs0[x]
         }
-        for (y in 0 until img.height) {
+        Parallel.rows(img.width, img.height) { ya, yb -> for (y in ya until yb) {
             val fy = ((y + 0.5f) * sy - 0.5f).coerceIn(0f, (height - 1).toFloat())
             val y0 = fy.toInt()
             val y1 = min(y0 + 1, height - 1)
@@ -77,7 +83,7 @@ internal class LightLayer(val width: Int, val height: Int) {
                 val p = img.pixels[y * img.width + x]
                 out[y * img.width + x] = rgb(screen(red(p), lr), screen(green(p), lg), screen(blue(p), lb))
             }
-        }
+        } }
         return Image(img.width, img.height, out)
     }
 
@@ -184,11 +190,14 @@ object LightFx {
     private fun streak(layer: LightLayer, cx: Float, cy: Float, length: Float, thickness: Float, color: FloatArray, intensity: Float) {
         val y0 = max(0, (cy - thickness * 4f).toInt())
         val y1 = min(layer.height - 1, (cy + thickness * 4f).toInt() + 1)
-        for (y in y0..y1) {
-            val t = (y - cy) / thickness
-            val v = exp(-t * t)
-            for (x in 0 until layer.width) {
-                layer.add(y * layer.width + x, intensity * v * exp(-abs(x - cx) / length), color)
+        if (y1 < y0) return
+        // The horizontal falloff is the same on every row.
+        val falloff = FloatArray(layer.width) { x -> exp(-abs(x - cx) / length) }
+        Parallel.ranges(y1 - y0 + 1, layer.width) { a, b ->
+            for (y in y0 + a until y0 + b) {
+                val t = (y - cy) / thickness
+                val v = intensity * exp(-t * t)
+                for (x in 0 until layer.width) layer.add(y * layer.width + x, v * falloff[x], color)
             }
         }
     }
@@ -257,7 +266,7 @@ object LightFx {
     /** The red-orange glow film stock gives bright edges. */
     fun halation(src: Image, amount: Float): Image {
         if (amount <= 0f) return src
-        val bright = Image(src.width, src.height, IntArray(src.pixels.size) { i ->
+        val bright = Image(src.width, src.height, Parallel.pixels(src.width, src.height) { i ->
             val p = src.pixels[i]
             val l = luma(red(p) / 255f, green(p) / 255f, blue(p) / 255f)
             val k = smoothstep(0.62f, 0.95f, l) * 255f
@@ -265,7 +274,7 @@ object LightFx {
         })
         val halo = Ops.blur(bright, src.longEdge * 0.009f)
         val gain = amount * 1.6f
-        val out = IntArray(src.pixels.size) { i ->
+        val out = Parallel.pixels(src.width, src.height) { i ->
             val p = src.pixels[i]
             val h = halo.pixels[i]
             rgb(
@@ -281,17 +290,16 @@ object LightFx {
     fun holographic(src: Image, amount: Float): Image {
         if (amount <= 0f) return src
         val d = src.longEdge.toFloat()
-        val twoPi = (2 * PI).toFloat()
         val out = IntArray(src.pixels.size)
-        for (y in 0 until src.height) {
+        Parallel.rows(src.width, src.height) { y0, y1 -> for (y in y0 until y1) {
             for (x in 0 until src.width) {
                 val i = y * src.width + x
                 val p = src.pixels[i]
                 val l = luma(red(p) / 255f, green(p) / 255f, blue(p) / 255f)
                 val hue = (x * 0.6f + y) / (d * 0.45f) + l * 1.2f
-                val hr = 0.5f + 0.5f * cos(twoPi * hue)
-                val hg = 0.5f + 0.5f * cos(twoPi * (hue - 0.33f))
-                val hb = 0.5f + 0.5f * cos(twoPi * (hue - 0.67f))
+                val hr = cosWave(hue)
+                val hg = cosWave(hue - 0.33f)
+                val hb = cosWave(hue - 0.67f)
                 val w = amount * 0.55f * (0.25f + 0.75f * l)
                 out[i] = rgb(
                     red(p) + ((255 - red(p)) * hr * w).toInt(),
@@ -299,7 +307,16 @@ object LightFx {
                     blue(p) + ((255 - blue(p)) * hb * w).toInt(),
                 )
             }
-        }
+        } }
         return Image(src.width, src.height, out)
+    }
+
+    private const val WAVE_STEPS = 1024
+    private val WAVE = FloatArray(WAVE_STEPS) { 0.5f + 0.5f * cos(2 * PI * it / WAVE_STEPS).toFloat() }
+
+    /** 0.5 + 0.5 cos(2π t) from a table: the sheen needs smooth colour, not exact trig. */
+    private fun cosWave(t: Float): Float {
+        val f = t - kotlin.math.floor(t)
+        return WAVE[(f * WAVE_STEPS).toInt() and (WAVE_STEPS - 1)]
     }
 }

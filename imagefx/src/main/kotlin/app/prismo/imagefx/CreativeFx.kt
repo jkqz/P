@@ -124,7 +124,7 @@ object CreativeFx {
         val small = Ops.blur(Ops.fit(src, 96), 4f)
         val sw = small.width
         val sh = small.height
-        val person = personMask?.let { Ops.prepareMask(it, sw, sh, 2f) }
+        val person = personMask?.let { MaskRefine.resample(it, sw, sh) }
         val layer = LightLayer.fit(src, 800)
         val d = layer.longEdge.toFloat()
         val rnd = Random(seed)
@@ -296,7 +296,8 @@ object CreativeFx {
         if (style == Duotone.OFF || amount <= 0f) return src
         val w = src.width
         val h = src.height
-        val keep = if (backgroundOnly && personMask != null) Ops.prepareMask(personMask, w, h, src.longEdge * 0.006f) else null
+        // Snap the mask to hair and edges, the same way background blur does, so colour pop leaves no halo.
+        val keep = if (backgroundOnly && personMask != null) MaskRefine.refine(src, personMask) else null
         val dr = red(style.dark).toFloat()
         val dg = green(style.dark).toFloat()
         val db = blue(style.dark).toFloat()
