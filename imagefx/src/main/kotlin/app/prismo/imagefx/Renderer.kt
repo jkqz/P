@@ -1,30 +1,110 @@
 package app.prismo.imagefx
 
+/**
+ * One step of the effect stack. [key] holds everything the step reads besides
+ * its input image, so two steps with equal keys give the same output for the same input.
+ */
+class Stage(val name: String, val key: Any, val apply: (Image) -> Image)
+
 /** Runs the whole effect stack in a fixed order. */
 object Renderer {
 
+    fun stages(s: EditSettings, analysis: Analysis): List<Stage> = listOf(
+        // Hide faces first, so no later effect can bring detail back.
+        Stage("facePrivacy", listOf(s.facePrivacy, s.faceStrength, analysis.faces)) {
+            Effects.facePrivacy(it, analysis.faces, s.facePrivacy, s.faceStrength)
+        },
+        Stage("backgroundBlur", listOf(s.backgroundBlur, s.blurMode, s.blurAngle, analysis)) {
+            Effects.backgroundBlur(it, s.backgroundBlur, analysis.personMask, s.blurMode, s.blurAngle, analysis.faces)
+        },
+        Stage("haze", s.haze) { Effects.haze(it, s.haze) },
+        Stage("grade", listOf(s.look, s.lookStrength)) { Effects.grade(it, s.look, s.lookStrength) },
+        // Light
+        Stage("halation", s.halation) { LightFx.halation(it, s.halation) },
+        Stage("glow", s.glow) { Effects.glow(it, s.glow) },
+        Stage("flare", listOf(s.flare, s.flareAmount, s.flareX, s.flareY)) {
+            LightFx.lensFlare(it, s.flare, s.flareAmount, s.flareX, s.flareY)
+        },
+        Stage("lightLeak", s.lightLeak) { LightFx.lightLeak(it, s.lightLeak) },
+        Stage("holo", s.holo) { LightFx.holographic(it, s.holo) },
+        // Distortion and texture
+        Stage("prism", s.prism) { MotionFx.prism(it, s.prism) },
+        Stage("chromatic", s.chromatic) { Effects.chromaticAberration(it, s.chromatic) },
+        Stage("glitch", s.glitch) { MotionFx.glitch(it, s.glitch) },
+        Stage("dust", s.dust) { Effects.dust(it, s.dust) },
+        Stage("grain", s.grain) { Effects.grain(it, s.grain) },
+        Stage("vignette", s.vignette) { Effects.vignette(it, s.vignette) },
+        Stage("scanlines", s.scanlines) { Effects.scanlines(it, s.scanlines) },
+        Stage("letterbox", s.letterbox) { if (s.letterbox) Effects.letterbox(it) else it },
+    )
+
+    /** Renders [src] from scratch. Use a [RenderCache] for a live preview. */
     fun render(src: Image, s: EditSettings, analysis: Analysis): Image {
         var img = src
-        // Hide faces first, so no later effect can bring detail back.
-        img = Effects.facePrivacy(img, analysis.faces, s.facePrivacy, s.faceStrength)
-        img = Effects.backgroundBlur(img, s.backgroundBlur, analysis.personMask, s.blurMode, s.blurAngle, analysis.faces)
-        img = Effects.haze(img, s.haze)
-        img = Effects.grade(img, s.look, s.lookStrength)
-        // Light
-        img = LightFx.halation(img, s.halation)
-        img = Effects.glow(img, s.glow)
-        img = LightFx.lensFlare(img, s.flare, s.flareAmount, s.flareX, s.flareY)
-        img = LightFx.lightLeak(img, s.lightLeak)
-        img = LightFx.holographic(img, s.holo)
-        // Distortion and texture
-        img = MotionFx.prism(img, s.prism)
-        img = Effects.chromaticAberration(img, s.chromatic)
-        img = MotionFx.glitch(img, s.glitch)
-        img = Effects.dust(img, s.dust)
-        img = Effects.grain(img, s.grain)
-        img = Effects.vignette(img, s.vignette)
-        img = Effects.scanlines(img, s.scanlines)
-        if (s.letterbox) img = Effects.letterbox(img)
+        for (stage in stages(s, analysis)) img = stage.apply(img)
         return if (img === src) src.copy() else img
+    }
+}
+
+/**
+ * Re-renders the same photo cheaply as settings change: each stage's output is
+ * kept, and a render starts from the last stage whose input and settings are
+ * unchanged. Dragging the grain slider then only re-runs grain and what follows,
+ * not the background blur before it.
+ *
+ * Stages that are switched off return their input, so they cost no memory here.
+ */
+class RenderCache {
+    private var source: Image? = null
+    private val keys = ArrayList<Any>()
+    private val outputs = ArrayList<Image>()
+
+    /** How many stages the last [render] actually ran (the rest came from the cache). */
+    var lastRunStages: Int = 0
+        private set
+
+    /**
+     * [checkpoint] runs between stages; throw from it (for example a coroutine's
+     * `ensureActive()`) to abandon a render that is no longer wanted.
+     */
+    @Synchronized
+    fun render(src: Image, s: EditSettings, analysis: Analysis, checkpoint: () -> Unit = {}): Image {
+        if (src !== source) clear()
+        source = src
+        var img = src
+        var reusing = true
+        var ran = 0
+        for ((i, stage) in Renderer.stages(s, analysis).withIndex()) {
+            if (reusing && i < keys.size && keys[i] == stage.key) {
+                img = outputs[i]
+                continue
+            }
+            if (reusing) {
+                reusing = false
+                trimTo(i)
+            }
+            checkpoint()
+            img = stage.apply(img)
+            ran++
+            keys.add(stage.key)
+            outputs.add(img)
+        }
+        lastRunStages = ran
+        // The caller may hand the pixels to a Bitmap; never give out a cached array.
+        return img.copy()
+    }
+
+    @Synchronized
+    fun clear() {
+        source = null
+        keys.clear()
+        outputs.clear()
+    }
+
+    private fun trimTo(n: Int) {
+        while (keys.size > n) {
+            keys.removeAt(keys.size - 1)
+            outputs.removeAt(outputs.size - 1)
+        }
     }
 }

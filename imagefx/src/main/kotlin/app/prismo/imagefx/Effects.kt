@@ -99,17 +99,52 @@ object Effects {
         faces: List<Box> = emptyList(),
     ): Image {
         if (amount <= 0f) return src
-        val blurred = when (mode) {
-            BlurMode.LENS -> Ops.blur(src, amount * src.longEdge * 0.035f)
-            BlurMode.MOTION -> MotionFx.motionBlur(src, amount * src.longEdge * 0.12f, angle)
+        val blur: (Image) -> Image = when (mode) {
+            BlurMode.LENS -> { img -> Ops.blur(img, amount * src.longEdge * 0.035f) }
+            BlurMode.MOTION -> { img -> MotionFx.motionBlur(img, amount * src.longEdge * 0.12f, angle) }
             BlurMode.ZOOM -> {
                 val (cx, cy) = subjectCenter(personMask, faces)
-                MotionFx.zoomBlur(src, amount * 0.22f, cx, cy)
+                val zoom: (Image) -> Image = { img -> MotionFx.zoomBlur(img, amount * 0.22f, cx, cy) }
+                zoom
             }
         }
-        if (personMask == null) return blurred
-        val m = Ops.prepareMask(personMask, src.width, src.height, feather = src.longEdge * 0.004f)
-        val out = IntArray(src.pixels.size) { i -> mixPixel(blurred.pixels[i], src.pixels[i], m[i]) }
+        if (personMask == null) return blur(src)
+        // Person weight per pixel, with the outline snapped to hair and other fine edges.
+        val m = MaskRefine.refine(src, personMask)
+        val blurred = blurBehind(src, m, blur)
+        val out = Parallel.pixels(src.width, src.height) { i -> mixPixel(blurred.pixels[i], src.pixels[i], m[i]) }
+        return Image(src.width, src.height, out)
+    }
+
+    /**
+     * Blurs only the background. A plain blur smears the person's colours outward,
+     * which leaves a glowing halo around them once they are pasted back sharp;
+     * here each blurred pixel averages background pixels only (a normalized,
+     * mask-weighted blur), so the area right behind the person stays background-coloured.
+     */
+    internal fun blurBehind(src: Image, personWeight: FloatArray, blur: (Image) -> Image): Image {
+        // Background-weighted colours and the weights themselves, blurred the same way.
+        val weighted = Parallel.pixels(src.width, src.height) { i ->
+            val k = 1f - personWeight[i]
+            val p = src.pixels[i]
+            rgb((red(p) * k).roundToInt(), (green(p) * k).roundToInt(), (blue(p) * k).roundToInt())
+        }
+        val weights = Parallel.pixels(src.width, src.height) { i ->
+            val v = ((1f - personWeight[i]) * 255f).roundToInt()
+            rgb(v, v, v)
+        }
+        val bc = blur(Image(src.width, src.height, weighted))
+        val bw = blur(Image(src.width, src.height, weights))
+        val out = Parallel.pixels(src.width, src.height) { i ->
+            val wsum = green(bw.pixels[i])
+            if (wsum < 3) {
+                // Deep inside the person: no background nearby, and the person covers this pixel anyway.
+                src.pixels[i]
+            } else {
+                val c = bc.pixels[i]
+                rgb(red(c) * 255 / wsum, green(c) * 255 / wsum, blue(c) * 255 / wsum)
+            }
+        }
         return Image(src.width, src.height, out)
     }
 
@@ -137,7 +172,7 @@ object Effects {
     fun haze(src: Image, amount: Float): Image {
         if (amount <= 0f) return src
         val soft = Ops.blur(src, src.longEdge * 0.012f)
-        val out = IntArray(src.pixels.size) { i ->
+        val out = Parallel.pixels(src.width, src.height) { i ->
             val a = src.pixels[i]
             val s = soft.pixels[i]
             val screen = rgb(screen(red(a), red(s)), screen(green(a), green(s)), screen(blue(a), blue(s)))
@@ -151,13 +186,15 @@ object Effects {
     fun grade(src: Image, look: Look, strength: Float): Image {
         if (look == Look.NONE || strength <= 0f) return src
         val lut = Lut3D.of(look)
-        val tmp = FloatArray(3)
         val out = IntArray(src.pixels.size)
-        for (i in out.indices) {
-            val p = src.pixels[i]
-            lut.map(p, tmp)
-            val graded = rgb((tmp[0] * 255f).roundToInt(), (tmp[1] * 255f).roundToInt(), (tmp[2] * 255f).roundToInt())
-            out[i] = mixPixel(p, graded, strength)
+        Parallel.rows(src.width, src.height) { y0, y1 ->
+            val tmp = FloatArray(3)
+            for (i in y0 * src.width until y1 * src.width) {
+                val p = src.pixels[i]
+                lut.map(p, tmp)
+                val graded = rgb((tmp[0] * 255f).roundToInt(), (tmp[1] * 255f).roundToInt(), (tmp[2] * 255f).roundToInt())
+                out[i] = mixPixel(p, graded, strength)
+            }
         }
         return Image(src.width, src.height, out)
     }
@@ -167,7 +204,7 @@ object Effects {
     /** Neon bloom: bright areas bleed their own colour into the surroundings. */
     fun glow(src: Image, amount: Float): Image {
         if (amount <= 0f) return src
-        val bright = IntArray(src.pixels.size) { i ->
+        val bright = Parallel.pixels(src.width, src.height) { i ->
             val p = src.pixels[i]
             val l = luma(red(p) / 255f, green(p) / 255f, blue(p) / 255f)
             val k = smoothstep(0.55f, 0.95f, l)
@@ -177,7 +214,7 @@ object Effects {
         val near = Ops.blur(brightImg, src.longEdge * 0.012f)
         val far = Ops.blur(brightImg, src.longEdge * 0.05f)
         val gain = amount * 1.4f
-        val out = IntArray(src.pixels.size) { i ->
+        val out = Parallel.pixels(src.width, src.height) { i ->
             val p = src.pixels[i]
             val n = near.pixels[i]
             val f = far.pixels[i]
@@ -199,7 +236,7 @@ object Effects {
         val cy = (h - 1) / 2f
         val k = amount * 0.012f
         val out = IntArray(w * h)
-        for (y in 0 until h) {
+        Parallel.rows(w, h) { y0, y1 -> for (y in y0 until y1) {
             val dy = y - cy
             for (x in 0 until w) {
                 val dx = x - cx
@@ -213,7 +250,7 @@ object Effects {
                     blue(src.pixels[by * w + bx]),
                 )
             }
-        }
+        } }
         return Image(w, h, out)
     }
 
@@ -225,7 +262,7 @@ object Effects {
         val cell = max(1, (src.longEdge / 1400f).roundToInt())
         val amp = amount * 70f
         val out = IntArray(src.pixels.size)
-        for (y in 0 until src.height) {
+        Parallel.rows(src.width, src.height) { y0, y1 -> for (y in y0 until y1) {
             for (x in 0 until src.width) {
                 val i = y * src.width + x
                 val p = src.pixels[i]
@@ -238,7 +275,7 @@ object Effects {
                 val d = n.roundToInt()
                 out[i] = rgb(red(p) + d, green(p) + d, blue(p) + d)
             }
-        }
+        } }
         return Image(src.width, src.height, out)
     }
 
@@ -296,7 +333,7 @@ object Effects {
         val cx = src.width / 2f
         val cy = src.height / 2f
         val out = IntArray(src.pixels.size)
-        for (y in 0 until src.height) {
+        Parallel.rows(src.width, src.height) { y0, y1 -> for (y in y0 until y1) {
             val dy = (y - cy) / cy
             for (x in 0 until src.width) {
                 val dx = (x - cx) / cx
@@ -305,7 +342,7 @@ object Effects {
                 val p = src.pixels[y * src.width + x]
                 out[y * src.width + x] = rgb((red(p) * f).toInt(), (green(p) * f).toInt(), (blue(p) * f).toInt())
             }
-        }
+        } }
         return Image(src.width, src.height, out)
     }
 

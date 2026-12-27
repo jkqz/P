@@ -17,19 +17,30 @@ object Ops {
         val maxX = src.width - 1
         val maxY = src.height - 1
         val p = src.pixels
-        for (y in 0 until newHeight) {
-            val fy = ((y + 0.5f) * sy - 0.5f).coerceIn(0f, maxY.toFloat())
-            val y0 = fy.toInt()
-            val y1 = min(y0 + 1, maxY)
-            val ty = fy - y0
-            for (x in 0 until newWidth) {
-                val fx = ((x + 0.5f) * sx - 0.5f).coerceIn(0f, maxX.toFloat())
-                val x0 = fx.toInt()
-                val x1 = min(x0 + 1, maxX)
-                val tx = fx - x0
-                val top = mixPixel(p[y0 * src.width + x0], p[y0 * src.width + x1], tx)
-                val bottom = mixPixel(p[y1 * src.width + x0], p[y1 * src.width + x1], tx)
-                out[y * newWidth + x] = mixPixel(top, bottom, ty)
+        // Column positions are the same on every row, so work them out once.
+        val xs0 = IntArray(newWidth)
+        val xs1 = IntArray(newWidth)
+        val txs = FloatArray(newWidth)
+        for (x in 0 until newWidth) {
+            val fx = ((x + 0.5f) * sx - 0.5f).coerceIn(0f, maxX.toFloat())
+            xs0[x] = fx.toInt()
+            xs1[x] = min(xs0[x] + 1, maxX)
+            txs[x] = fx - xs0[x]
+        }
+        Parallel.rows(newWidth, newHeight) { ya, yb ->
+            for (y in ya until yb) {
+                val fy = ((y + 0.5f) * sy - 0.5f).coerceIn(0f, maxY.toFloat())
+                val y0 = fy.toInt()
+                val row0 = y0 * src.width
+                val row1 = min(y0 + 1, maxY) * src.width
+                val ty = fy - y0
+                val outRow = y * newWidth
+                for (x in 0 until newWidth) {
+                    val tx = txs[x]
+                    val top = mixPixel(p[row0 + xs0[x]], p[row0 + xs1[x]], tx)
+                    val bottom = mixPixel(p[row1 + xs0[x]], p[row1 + xs1[x]], tx)
+                    out[outRow + x] = mixPixel(top, bottom, ty)
+                }
             }
         }
         return Image(newWidth, newHeight, out)
@@ -53,7 +64,7 @@ object Ops {
         val h = (src.height + factor - 1) / factor
         val out = IntArray(w * h)
         val p = src.pixels
-        for (y in 0 until h) {
+        Parallel.rows(src.width * factor, h) { ya, yb -> for (y in ya until yb) {
             val ys = y * factor
             val ye = min(ys + factor, src.height)
             for (x in 0 until w) {
@@ -72,7 +83,7 @@ object Ops {
                 }
                 out[y * w + x] = rgb(r / n, g / n, b / n)
             }
-        }
+        } }
         return Image(w, h, out)
     }
 
@@ -103,7 +114,7 @@ object Ops {
     private fun boxBlurH(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int) {
         val div = 2 * r + 1
         val last = w - 1
-        for (y in 0 until h) {
+        Parallel.rows(w, h) { ya, yb -> for (y in ya until yb) {
             val row = y * w
             var sr = 0
             var sg = 0
@@ -120,27 +131,40 @@ object Ops {
                 sg += green(inn) - green(out)
                 sb += blue(inn) - blue(out)
             }
-        }
+        } }
     }
 
+    /**
+     * Vertical pass. Each worker takes a band of columns and walks down the rows,
+     * keeping one running sum per column, so memory is read row by row.
+     */
     private fun boxBlurV(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int) {
         val div = 2 * r + 1
         val last = h - 1
-        for (x in 0 until w) {
-            var sr = 0
-            var sg = 0
-            var sb = 0
+        Parallel.ranges(w, h) { x0, x1 ->
+            val n = x1 - x0
+            val sr = IntArray(n)
+            val sg = IntArray(n)
+            val sb = IntArray(n)
             for (i in -r..r) {
-                val c = src[clampInt(i, 0, last) * w + x]
-                sr += red(c); sg += green(c); sb += blue(c)
+                val row = clampInt(i, 0, last) * w
+                for (k in 0 until n) {
+                    val c = src[row + x0 + k]
+                    sr[k] += red(c); sg[k] += green(c); sb[k] += blue(c)
+                }
             }
             for (y in 0 until h) {
-                dst[y * w + x] = (0xFF shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
-                val out = src[max(y - r, 0) * w + x]
-                val inn = src[min(y + r + 1, last) * w + x]
-                sr += red(inn) - red(out)
-                sg += green(inn) - green(out)
-                sb += blue(inn) - blue(out)
+                val row = y * w + x0
+                val outRow = max(y - r, 0) * w + x0
+                val inRow = min(y + r + 1, last) * w + x0
+                for (k in 0 until n) {
+                    dst[row + k] = (0xFF shl 24) or ((sr[k] / div) shl 16) or ((sg[k] / div) shl 8) or (sb[k] / div)
+                    val out = src[outRow + k]
+                    val inn = src[inRow + k]
+                    sr[k] += red(inn) - red(out)
+                    sg[k] += green(inn) - green(out)
+                    sb[k] += blue(inn) - blue(out)
+                }
             }
         }
     }
@@ -152,19 +176,6 @@ object Ops {
             System.arraycopy(src.pixels, (top + y) * src.width + left, out, y * width, width)
         }
         return Image(width, height, out)
-    }
-
-    /** Resizes a mask to the given size with bilinear filtering and blurs its edge by [feather] pixels. */
-    fun prepareMask(mask: Mask, width: Int, height: Int, feather: Float): FloatArray {
-        // Reuse the image path: store the weight in the grey channels.
-        val asImage = Image(mask.width, mask.height, IntArray(mask.values.size) { i ->
-            val v = (clamp01(mask.values[i]) * 255f).roundToInt()
-            rgb(v, v, v)
-        })
-        val scaledFeather = feather * mask.width / width
-        val blurred = if (scaledFeather >= 0.5f) blur(asImage, scaledFeather) else asImage
-        val resized = resize(blurred, width, height)
-        return FloatArray(width * height) { i -> green(resized.pixels[i]) / 255f }
     }
 
     /** Bilinear sample at a fractional position, clamped to the edges. */

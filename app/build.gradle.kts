@@ -16,6 +16,7 @@ android {
         val build = (findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
         versionCode = build
         versionName = "0.2.$build"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // GitHub repo ("owner/name") whose releases the in-app updater checks.
         val updateRepo = (findProperty("updateRepo") as String?) ?: "jkqz/P"
@@ -77,4 +78,8 @@ dependencies {
     implementation(libs.coroutines.play.services)
     implementation(libs.mlkit.face)
     implementation(libs.mlkit.selfie)
+
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.junit)
 }
