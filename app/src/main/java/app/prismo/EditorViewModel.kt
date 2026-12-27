@@ -3,6 +3,7 @@ package app.prismo
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.prismo.PhotoIO.toBitmap
@@ -17,10 +18,12 @@ import app.prismo.imagefx.Image
 import app.prismo.imagefx.Look
 import app.prismo.imagefx.Ops
 import app.prismo.imagefx.Preset
+import app.prismo.imagefx.RenderCache
 import app.prismo.imagefx.withLookIntensity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,6 +75,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private var sourceUri: Uri? = null
     private val previewSource = MutableStateFlow<Image?>(null)
+    private var draftSource: Image? = null
     private var thumbSource: Image? = null
     private var loadJob: Job? = null
 
@@ -81,6 +85,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     // The crop-and-rotate-only preview changes rarely, so keep it until the geometry does.
     private var baseKey: Pair<Image, Geometry>? = null
     private var baseBitmap: Bitmap? = null
+
+    // Each keeps the per-stage results for its own resolution, so a slider only re-runs its stage onward.
+    private val previewCache = RenderCache()
+    private val draftCache = RenderCache()
+    private val previewFrame = FramedSource()
+    private val draftFrame = FramedSource()
+
+    /** How long the last full-preview render took; slow ones get a quick draft first. */
+    private var lastPreviewMs = 0L
 
     init {
         // Re-render the preview whenever the photo, the settings, the analysis or the crop mode change.
@@ -98,10 +111,27 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                         return@collectLatest
                     }
                     delay(16) // Let quick slider drags coalesce.
-                    val (rendered, base) = withContext(Dispatchers.Default) {
-                        val out = GeometryOps.render(image, request.settings, request.analysis ?: Analysis()).toBitmap()
-                        out to baseFor(image, request.settings.geometry)
+                    val settings = request.settings
+                    val a = request.analysis ?: Analysis()
+                    val draft = draftSource
+                    if (lastPreviewMs > DRAFT_AFTER_MS && draft != null) {
+                        // While a slider moves, show a quarter-size render right away;
+                        // the sharp one follows once the finger rests.
+                        val quick = withContext(Dispatchers.Default) {
+                            val (img, an) = draftFrame.get(draft, settings.geometry, a)
+                            draftCache.render(img, settings, an) { ensureActive() }.toBitmap()
+                        }
+                        _state.update { it.copy(rendered = quick) }
+                        delay(DRAFT_HOLD_MS)
                     }
+                    val start = SystemClock.elapsedRealtime()
+                    val (rendered, base) = withContext(Dispatchers.Default) {
+                        val (img, an) = previewFrame.get(image, settings.geometry, a)
+                        // Throws as soon as a newer edit arrives, instead of finishing a stale frame.
+                        val out = previewCache.render(img, settings, an) { ensureActive() }.toBitmap()
+                        out to baseFor(image, settings.geometry)
+                    }
+                    lastPreviewMs = SystemClock.elapsedRealtime() - start
                     _state.update { it.copy(rendered = rendered, base = base) }
                 }
         }
@@ -113,6 +143,25 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val analysis: Analysis?,
         val cropping: Boolean,
     )
+
+    /**
+     * The photo and its analysis moved into the crop. Kept until the photo, crop or
+     * analysis change, so the render cache sees the same image and can reuse its stages.
+     */
+    private class FramedSource {
+        private var key: Triple<Image, Geometry, Analysis>? = null
+        private var value: Pair<Image, Analysis>? = null
+
+        @Synchronized
+        fun get(image: Image, geometry: Geometry, analysis: Analysis): Pair<Image, Analysis> {
+            val k = Triple(image, geometry, analysis)
+            value?.let { if (key == k) return it }
+            val v = GeometryOps.apply(image, geometry) to GeometryOps.apply(analysis, geometry, image.width, image.height)
+            key = k
+            value = v
+            return v
+        }
+    }
 
     private var frameKey: Pair<Image, Geometry>? = null
 
@@ -165,6 +214,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val bitmap = withContext(Dispatchers.IO) { PhotoIO.decode(resolver, uri, PREVIEW_EDGE) }
                 val image = withContext(Dispatchers.Default) { bitmap.toImage() }
+                draftSource = withContext(Dispatchers.Default) { Ops.fit(image, DRAFT_EDGE) }
+                lastPreviewMs = 0L
                 _state.update { it.copy(original = bitmap, loading = false) }
                 previewSource.value = image
 
@@ -309,24 +360,51 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             var saved: Uri? = null
             val message = try {
-                saved = withContext(Dispatchers.Default) {
-                    // Decode larger when cropping, so the cropped result still reaches the chosen size.
-                    val crop = settings.geometry.crop
-                    val cropShare = max(0.25f, max(crop.width, crop.height))
-                    val decodeEdge = min((options.size.maxEdge / cropShare).roundToInt(), MAX_DECODE_EDGE)
-                    val full = PhotoIO.decode(resolver, uri, decodeEdge).toImage()
-                    val out = Ops.fit(GeometryOps.render(full, settings, analysis), options.size.maxEdge).toBitmap()
-                    withContext(Dispatchers.IO) {
-                        PhotoIO.saveToGallery(resolver, out, options.format, options.quality)
-                    }
-                }
+                saved = exportAndSave(uri, settings, analysis, options, options.size.maxEdge)
                 "Saved to Pictures/Prismo"
             } catch (e: OutOfMemoryError) {
-                "Not enough memory to export this photo. Try a smaller size."
+                // Big photos on small phones: try once more at a size that fits.
+                val fallback = minOf(FALLBACK_EXPORT_EDGE, options.size.maxEdge * 2 / 3)
+                try {
+                    draftCache.clear()
+                    saved = exportAndSave(uri, settings, analysis, options, fallback)
+                    "Saved to Pictures/Prismo at ${fallback}px (not enough memory for full size)"
+                } catch (e: OutOfMemoryError) {
+                    "Not enough memory to export this photo. Try a smaller size."
+                } catch (e: Exception) {
+                    "Saving failed: ${e.message}"
+                }
             } catch (e: Exception) {
                 "Saving failed: ${e.message}"
             }
             _state.update { it.copy(saving = false, message = message, savedUri = saved) }
+        }
+    }
+
+    /** Decodes, crops, renders and saves entirely off the main thread; each step drops what it no longer needs. */
+    private suspend fun exportAndSave(
+        uri: Uri,
+        settings: EditSettings,
+        analysis: Analysis,
+        options: ExportOptions,
+        edge: Int,
+    ): Uri {
+        // Decode larger when cropping, so the cropped result still reaches the chosen size.
+        val crop = settings.geometry.crop
+        val cropShare = max(0.25f, max(crop.width, crop.height))
+        val decodeEdge = min((edge / cropShare).roundToInt(), MAX_DECODE_EDGE)
+        val decoded = withContext(Dispatchers.IO) { PhotoIO.decode(resolver, uri, decodeEdge) }
+        val out = withContext(Dispatchers.Default) {
+            val full = decoded.toImage()
+            decoded.recycle()
+            Ops.fit(GeometryOps.render(full, settings, analysis), edge).toBitmap()
+        }
+        try {
+            return withContext(Dispatchers.IO) {
+                PhotoIO.saveToGallery(resolver, out, options.format, options.quality)
+            }
+        } finally {
+            out.recycle()
         }
     }
 
@@ -339,5 +417,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         const val THUMB_EDGE = 200
         const val MAX_DECODE_EDGE = 5000
         const val COMMIT_DELAY_MS = 450L
+        const val DRAFT_EDGE = 720
+        const val FALLBACK_EXPORT_EDGE = 2048
+
+        /** Renders slower than this get a draft first while sliders move. */
+        const val DRAFT_AFTER_MS = 120L
+
+        /** How long the draft stays before the sharp render starts, so a moving finger keeps getting drafts. */
+        const val DRAFT_HOLD_MS = 120L
     }
 }

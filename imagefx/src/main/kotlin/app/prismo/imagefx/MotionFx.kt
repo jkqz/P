@@ -30,7 +30,7 @@ object MotionFx {
         val w = small.width
         val h = small.height
         val out = IntArray(w * h)
-        for (y in 0 until h) {
+        Parallel.rows(w * steps, h) { y0, y1 -> for (y in y0 until y1) {
             for (x in 0 until w) {
                 var r = 0
                 var g = 0
@@ -45,7 +45,7 @@ object MotionFx {
                 val n = steps + 1
                 out[y * w + x] = rgb(r / n, g / n, b / n)
             }
-        }
+        } }
         val blurred = Image(w, h, out)
         return if (factor > 1) Ops.resize(blurred, src.width, src.height) else blurred
     }
@@ -61,7 +61,7 @@ object MotionFx {
         val cy = centerY * h
         val steps = 18
         val out = IntArray(w * h)
-        for (y in 0 until h) {
+        Parallel.rows(w * steps, h) { y0, y1 -> for (y in y0 until y1) {
             for (x in 0 until w) {
                 var r = 0
                 var g = 0
@@ -75,7 +75,7 @@ object MotionFx {
                 }
                 out[y * w + x] = rgb(r / steps, g / steps, b / steps)
             }
-        }
+        } }
         val blurred = Image(w, h, out)
         return if (factor > 1) Ops.resize(blurred, src.width, src.height) else blurred
     }
@@ -136,7 +136,7 @@ object MotionFx {
         val h = src.height
         val o = max(1, (amount * src.longEdge * 0.018f).roundToInt())
         val out = IntArray(w * h)
-        for (y in 0 until h) {
+        Parallel.rows(w, h) { y0, y1 -> for (y in y0 until y1) {
             for (x in 0 until w) {
                 val rP = src.pixels[y * w + clampInt(x - o, 0, w - 1)]
                 val bP = src.pixels[clampInt(y + o / 2, 0, h - 1) * w + clampInt(x + o, 0, w - 1)]
@@ -144,7 +144,7 @@ object MotionFx {
                 val base = rgb(red(rP), green(src.pixels[y * w + x]), blue(bP))
                 out[y * w + x] = mixPixel(base, ghost, 0.18f * amount)
             }
-        }
+        } }
         return Image(w, h, out)
     }
 }
