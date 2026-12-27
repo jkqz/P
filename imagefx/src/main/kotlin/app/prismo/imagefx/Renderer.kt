@@ -124,3 +124,47 @@ class RenderCache {
         }
     }
 }
+
+/**
+ * Live rendering of a photo with its crop. The cropped picture and the detection
+ * results moved into the crop are kept until the geometry changes, so the
+ * [RenderCache] sees the same input image and can reuse its stages.
+ */
+class PhotoRenderer {
+    private val cache = RenderCache()
+    private var frameKey: Pair<Image, Geometry>? = null
+    private var frame: Image? = null
+    private var analysisKey: List<Any>? = null
+    private var frameAnalysis: Analysis? = null
+
+    val lastRunStages: Int get() = cache.lastRunStages
+
+    @Synchronized
+    fun render(src: Image, s: EditSettings, analysis: Analysis, checkpoint: () -> Unit = {}): Image {
+        val g = s.geometry
+        val image = frame?.takeIf { frameKey == src to g } ?: GeometryOps.apply(src, g).also {
+            frame = it
+            frameKey = src to g
+        }
+        checkpoint()
+        return cache.render(image, s, analysisFor(src, s, analysis), checkpoint)
+    }
+
+    private fun analysisFor(src: Image, s: EditSettings, analysis: Analysis): Analysis {
+        val key = listOf(analysis, s.geometry, src.width, src.height)
+        frameAnalysis?.let { if (analysisKey == key) return it }
+        return GeometryOps.apply(analysis, s.geometry, src.width, src.height).also {
+            frameAnalysis = it
+            analysisKey = key
+        }
+    }
+
+    @Synchronized
+    fun clear() {
+        cache.clear()
+        frame = null
+        frameKey = null
+        frameAnalysis = null
+        analysisKey = null
+    }
+}
