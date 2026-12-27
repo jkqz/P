@@ -19,23 +19,39 @@ object Renderer {
         },
         Stage("haze", s.haze) { Effects.haze(it, s.haze) },
         Stage("grade", listOf(s.look, s.lookStrength)) { Effects.grade(it, s.look, s.lookStrength) },
+        Stage("duotone", listOf(s.duotone, s.duotoneAmount, s.duotoneBackgroundOnly, analysis)) {
+            CreativeFx.duotone(it, s.duotone, s.duotoneAmount, analysis.personMask, s.duotoneBackgroundOnly)
+        },
+        Stage("echo", s.echo) { CreativeFx.echo(it, s.echo) },
         // Light
         Stage("halation", s.halation) { LightFx.halation(it, s.halation) },
         Stage("glow", s.glow) { Effects.glow(it, s.glow) },
+        Stage("bokeh", listOf(s.bokeh, analysis)) { CreativeFx.bokeh(it, s.bokeh, analysis.personMask) },
         Stage("flare", listOf(s.flare, s.flareAmount, s.flareX, s.flareY)) {
             LightFx.lensFlare(it, s.flare, s.flareAmount, s.flareX, s.flareY)
         },
         Stage("lightLeak", s.lightLeak) { LightFx.lightLeak(it, s.lightLeak) },
         Stage("holo", s.holo) { LightFx.holographic(it, s.holo) },
+        Stage("sparkle", s.sparkle) { CreativeFx.sparkle(it, s.sparkle) },
+        // The window sits between the camera and the light, so rain comes after it.
+        Stage("rain", s.rain) { CreativeFx.rain(it, s.rain) },
         // Distortion and texture
         Stage("prism", s.prism) { MotionFx.prism(it, s.prism) },
         Stage("chromatic", s.chromatic) { Effects.chromaticAberration(it, s.chromatic) },
         Stage("glitch", s.glitch) { MotionFx.glitch(it, s.glitch) },
+        Stage("vhs", s.vhs) { RetroFx.vhs(it, s.vhs) },
         Stage("dust", s.dust) { Effects.dust(it, s.dust) },
         Stage("grain", s.grain) { Effects.grain(it, s.grain) },
         Stage("vignette", s.vignette) { Effects.vignette(it, s.vignette) },
         Stage("scanlines", s.scanlines) { Effects.scanlines(it, s.scanlines) },
         Stage("letterbox", s.letterbox) { if (s.letterbox) Effects.letterbox(it) else it },
+        // Overlays last, so no effect smears the text or the border.
+        Stage("dateStamp", listOf(s.dateStamp, s.stampDate, s.frame)) {
+            if (s.dateStamp == DateStamp.OFF) it else RetroFx.dateStamp(
+                it, s.dateStamp, s.stampDate ?: StampDate.now(), inViewfinder = s.frame == FrameStyle.VIEWFINDER,
+            )
+        },
+        Stage("frame", s.frame) { RetroFx.frame(it, s.frame) },
     )
 
     /** Renders [src] from scratch. Use a [RenderCache] for a live preview. */
@@ -106,5 +122,49 @@ class RenderCache {
             keys.removeAt(keys.size - 1)
             outputs.removeAt(outputs.size - 1)
         }
+    }
+}
+
+/**
+ * Live rendering of a photo with its crop. The cropped picture and the detection
+ * results moved into the crop are kept until the geometry changes, so the
+ * [RenderCache] sees the same input image and can reuse its stages.
+ */
+class PhotoRenderer {
+    private val cache = RenderCache()
+    private var frameKey: Pair<Image, Geometry>? = null
+    private var frame: Image? = null
+    private var analysisKey: List<Any>? = null
+    private var frameAnalysis: Analysis? = null
+
+    val lastRunStages: Int get() = cache.lastRunStages
+
+    @Synchronized
+    fun render(src: Image, s: EditSettings, analysis: Analysis, checkpoint: () -> Unit = {}): Image {
+        val g = s.geometry
+        val image = frame?.takeIf { frameKey == src to g } ?: GeometryOps.apply(src, g).also {
+            frame = it
+            frameKey = src to g
+        }
+        checkpoint()
+        return cache.render(image, s, analysisFor(src, s, analysis), checkpoint)
+    }
+
+    private fun analysisFor(src: Image, s: EditSettings, analysis: Analysis): Analysis {
+        val key = listOf(analysis, s.geometry, src.width, src.height)
+        frameAnalysis?.let { if (analysisKey == key) return it }
+        return GeometryOps.apply(analysis, s.geometry, src.width, src.height).also {
+            frameAnalysis = it
+            analysisKey = key
+        }
+    }
+
+    @Synchronized
+    fun clear() {
+        cache.clear()
+        frame = null
+        frameKey = null
+        frameAnalysis = null
+        analysisKey = null
     }
 }

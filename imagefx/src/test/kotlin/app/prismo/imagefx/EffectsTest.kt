@@ -190,4 +190,75 @@ class EffectsTest {
         assertNotEquals(img.pixels.toList(), MotionFx.glitch(img, 1f).pixels.toList())
         assertNotEquals(img.pixels.toList(), MotionFx.prism(img, 1f).pixels.toList())
     }
+
+    @Test
+    fun dreamyLightEffectsOnlyBrighten() {
+        val img = testCard()
+        val mask = Mask(8, 6, FloatArray(48) { i -> if (i % 8 < 4) 1f else 0f })
+        val outs = listOf(CreativeFx.sparkle(img, 1f), CreativeFx.bokeh(img, 1f, mask), CreativeFx.echo(img, 1f))
+        for (out in outs) {
+            for (i in img.pixels.indices) {
+                assertTrue(green(out.pixels[i]) >= green(img.pixels[i]) - 1)
+            }
+            assertNotEquals(img.pixels.toList(), out.pixels.toList())
+        }
+    }
+
+    @Test
+    fun colourPopKeepsThePersonAndTonesTheBackground() {
+        val img = testCard()
+        // Person covers the left half.
+        val mask = Mask(8, 6, FloatArray(48) { i -> if (i % 8 < 4) 1f else 0f })
+        val out = CreativeFx.duotone(img, Duotone.MONO, 1f, mask, backgroundOnly = true)
+        assertTrue(meanAbsDiff(img, out, 0, 0, 20, 48) < 1.0, "the person was recoloured")
+        for (y in 0 until 48) for (x in 44 until 64) {
+            val p = out[x, y]
+            assertTrue(abs(red(p) - green(p)) <= 8 && abs(green(p) - blue(p)) <= 8, "background is not mono")
+        }
+    }
+
+    @Test
+    fun rainAndVhsChangeThePhotoAndKeepItsSize() {
+        val img = testCard(200, 150)
+        for (out in listOf(CreativeFx.rain(img, 1f), RetroFx.vhs(img, 1f))) {
+            assertEquals(img.width, out.width)
+            assertEquals(img.height, out.height)
+            assertTrue(meanAbsDiff(img, out, 0, 0, 200, 150) > 2.0)
+        }
+    }
+
+    @Test
+    fun dateStampsPrintInTheBottomRight() {
+        val dark = Image(300, 200, IntArray(300 * 200) { rgb(10, 10, 10) })
+        val date = StampDate(2026, 12, 20, 15, 20)
+        val film = RetroFx.dateStamp(dark, DateStamp.FILM, date)
+        val camcorder = RetroFx.dateStamp(dark, DateStamp.CAMCORDER, date)
+        // Film imprint is orange, camcorder text is white, and both sit bottom right.
+        assertTrue(film.pixels.withIndex().any { (i, p) -> i % 300 > 150 && i / 300 > 100 && red(p) > 200 && blue(p) < 120 })
+        assertTrue(camcorder.pixels.withIndex().any { (i, p) -> i % 300 > 150 && i / 300 > 100 && blue(p) > 200 })
+        assertTrue(film.pixels.withIndex().none { (i, p) -> i / 300 < 80 && red(p) > 40 })
+    }
+
+    @Test
+    fun framesKeepTheSizeAndDrawTheirBorder() {
+        val grey = Image(120, 180, IntArray(120 * 180) { rgb(128, 128, 128) })
+        val landscape = Image(180, 120, IntArray(180 * 120) { rgb(128, 128, 128) })
+        for (style in FrameStyle.entries) {
+            for (img in listOf(grey, landscape)) {
+                val out = RetroFx.frame(img, style)
+                assertEquals(img.width, out.width, "$style changed the width")
+                assertEquals(img.height, out.height, "$style changed the height")
+            }
+        }
+        assertTrue(red(RetroFx.frame(grey, FrameStyle.INSTANT)[60, 175]) > 220, "instant chin is not white")
+        // The film strip's edge is film base or a lit sprocket hole, never the photo.
+        assertTrue(RetroFx.frame(grey, FrameStyle.FILM_STRIP).let { f -> (0 until 180).all { y -> red(f[2, y]) != 128 } })
+        assertTrue(RetroFx.frame(landscape, FrameStyle.FILM_STRIP).let { f -> (0 until 180).all { x -> red(f[x, 2]) != 128 } })
+    }
+
+    @Test
+    fun rotationsRoundTrip() {
+        val img = testCard()
+        assertTrue(img.pixels contentEquals RetroFx.rotateCcw(RetroFx.rotateCw(img)).pixels)
+    }
 }
