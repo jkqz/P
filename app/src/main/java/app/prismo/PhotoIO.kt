@@ -4,10 +4,12 @@ import android.content.ContentResolver
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import app.prismo.imagefx.Image
+import app.prismo.imagefx.StampDate
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -29,6 +31,24 @@ object PhotoIO {
         }
         // HDR or wide-gamut photos may decode to other configs; the effects need 8-bit ARGB.
         return if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, false)
+    }
+
+    /** When the photo was taken, from its EXIF data, or null if it doesn't say. */
+    fun captureDate(resolver: ContentResolver, uri: Uri): StampDate? = try {
+        resolver.openInputStream(uri)?.use { input ->
+            val exif = ExifInterface(input)
+            val raw = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+                ?: exif.getAttribute(ExifInterface.TAG_DATETIME)
+            // Format: "yyyy:MM:dd HH:mm:ss".
+            val parts = raw?.split(':', ' ')?.mapNotNull { it.trim().toIntOrNull() }
+            if (parts != null && parts.size >= 5 && parts[0] > 1900 && parts[1] in 1..12 && parts[2] in 1..31) {
+                StampDate(parts[0], parts[1], parts[2], parts[3], parts[4])
+            } else {
+                null
+            }
+        }
+    } catch (e: Exception) {
+        null
     }
 
     fun Bitmap.toImage(): Image {
