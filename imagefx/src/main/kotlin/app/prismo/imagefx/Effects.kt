@@ -1,6 +1,7 @@
 package app.prismo.imagefx
 
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -15,14 +16,38 @@ object Effects {
 
     // ---- Privacy -----------------------------------------------------------
 
-    /** Hides each face with a soft blur or a softened mosaic. */
-    fun facePrivacy(src: Image, faces: List<Box>, mode: FacePrivacy, strength: Float): Image {
-        if (mode == FacePrivacy.OFF || faces.isEmpty()) return src
+    /**
+     * Hides each face. [areas] are boxes the user drew; they are covered edge to edge,
+     * since whatever is inside was picked on purpose.
+     */
+    fun facePrivacy(
+        src: Image,
+        faces: List<Box>,
+        mode: FacePrivacy,
+        strength: Float,
+        areas: List<Box> = emptyList(),
+    ): Image {
+        if (mode == FacePrivacy.OFF || (faces.isEmpty() && areas.isEmpty())) return src
         val out = src.copy()
+        for (area in areas) {
+            val left = clampInt((area.left * src.width).toInt(), 0, src.width - 1)
+            val top = clampInt((area.top * src.height).toInt(), 0, src.height - 1)
+            val w = clampInt(ceil(area.right * src.width).toInt(), left + 1, src.width) - left
+            val h = clampInt(ceil(area.bottom * src.height).toInt(), top + 1, src.height) - top
+            when (mode) {
+                FacePrivacy.PIXELATE -> pixelateRegion(out, left, top, w, h, strength)
+                // A round blur would leave the corners of the drawn box readable.
+                FacePrivacy.BLUR, FacePrivacy.BLOCK -> blurBlock(out, left, top, w, h, strength)
+                FacePrivacy.SOLID -> fillBlock(out, left, top, w, h)
+                FacePrivacy.OFF -> Unit
+            }
+        }
         for (face in faces) {
             // Detector boxes stop at the brow and chin; grow it to cover hair line and jaw.
-            val fw = face.width * src.width * 1.3f
-            val fh = face.height * src.height * 1.45f
+            // The square styles have hard edges, so they need less spare room than the round blur.
+            val square = mode == FacePrivacy.BLOCK || mode == FacePrivacy.SOLID
+            val fw = face.width * src.width * if (square) 1.12f else 1.3f
+            val fh = face.height * src.height * if (square) 1.2f else 1.45f
             val cx = face.centerX * src.width
             val cy = face.centerY * src.height - face.height * src.height * 0.08f
             val left = clampInt((cx - fw / 2).toInt(), 0, src.width - 1)
@@ -34,6 +59,8 @@ object Effects {
             when (mode) {
                 FacePrivacy.PIXELATE -> pixelateRegion(out, left, top, w, h, strength)
                 FacePrivacy.BLUR -> blurEllipse(out, left, top, w, h, strength)
+                FacePrivacy.BLOCK -> blurBlock(out, left, top, w, h, strength)
+                FacePrivacy.SOLID -> fillBlock(out, left, top, w, h)
                 FacePrivacy.OFF -> Unit
             }
         }
@@ -55,6 +82,19 @@ object Effects {
         for (y in 0 until h) {
             System.arraycopy(soft.pixels, y * w, img.pixels, (top + y) * img.width + left, w)
         }
+    }
+
+    /** A frosted square with crisp edges. */
+    private fun blurBlock(img: Image, left: Int, top: Int, w: Int, h: Int, strength: Float) {
+        val region = Ops.crop(img, left, top, w, h)
+        val soft = Ops.blur(region, max(w, h) * (0.16f + 0.3f * strength))
+        for (y in 0 until h) {
+            System.arraycopy(soft.pixels, y * w, img.pixels, (top + y) * img.width + left, w)
+        }
+    }
+
+    private fun fillBlock(img: Image, left: Int, top: Int, w: Int, h: Int) {
+        for (y in top until top + h) img.pixels.fill(rgb(0, 0, 0), y * img.width + left, y * img.width + left + w)
     }
 
     private fun blurEllipse(img: Image, left: Int, top: Int, w: Int, h: Int, strength: Float) {

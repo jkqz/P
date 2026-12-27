@@ -87,9 +87,9 @@ jobs:
         run: |
           mkdir -p app/src/androidTest/assets
           base=https://raw.githubusercontent.com/opencv
-          curl -fsSL -o app/src/androidTest/assets/class57.png $base/opencv_extra/4.x/testdata/cv/cascadeandhog/images/class57.png
-          curl -fsSL -o app/src/androidTest/assets/addams-family.png $base/opencv_extra/4.x/testdata/cv/cascadeandhog/images/addams-family.png
-          curl -fsSL -o app/src/androidTest/assets/messi5.jpg $base/opencv/4.x/samples/data/messi5.jpg
+          curl -fsSL --retry 5 --retry-all-errors -o app/src/androidTest/assets/class57.png $base/opencv_extra/4.x/testdata/cv/cascadeandhog/images/class57.png
+          curl -fsSL --retry 5 --retry-all-errors -o app/src/androidTest/assets/addams-family.png $base/opencv_extra/4.x/testdata/cv/cascadeandhog/images/addams-family.png
+          curl -fsSL --retry 5 --retry-all-errors -o app/src/androidTest/assets/messi5.jpg $base/opencv/4.x/samples/data/messi5.jpg
 
       - name: Run detection tests on an emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -99,8 +99,16 @@ jobs:
           disable-animations: true
           script: |
             adb logcat -c
-            ./gradlew :app:connectedDebugAndroidTest || (adb logcat -d -s PrismoDetect:I; exit 1)
+            ./gradlew :app:connectedDebugAndroidTest || (adb logcat -d -s PrismoDetect:I AndroidRuntime:E; adb pull /sdcard/Pictures/PrismoTest screenshots; exit 1)
             adb logcat -d -s PrismoDetect:I
+            adb pull /sdcard/Pictures/PrismoTest screenshots
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: editor-screenshots
+          path: screenshots/
 
       - name: Upload test report
         if: always()

@@ -10,6 +10,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -30,6 +31,7 @@ fun ExportSheet(
     onOptions: (ExportOptions) -> Unit,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
+    onBatch: () -> Unit,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -82,6 +84,16 @@ fun ExportSheet(
             Button(onClick = onSave, enabled = !saving, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                 Text("Save to gallery", fontWeight = FontWeight.SemiBold)
             }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onBatch, enabled = !saving, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                Text("Apply this edit to more photos")
+            }
+            Text(
+                "Faces and people are found in each photo. Crops, drawn areas and cutout fixes stay with this one.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         }
     }
 }

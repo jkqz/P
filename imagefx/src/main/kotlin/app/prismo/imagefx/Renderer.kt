@@ -9,14 +9,22 @@ class Stage(val name: String, val key: Any, val apply: (Image) -> Image)
 /** Runs the whole effect stack in a fixed order. */
 object Renderer {
 
-    fun stages(s: EditSettings, analysis: Analysis): List<Stage> = listOf(
+    fun stages(s: EditSettings, analysis: Analysis, text: TextRasterizer? = null): List<Stage> = listOf(
         // Hide faces first, so no later effect can bring detail back.
-        Stage("facePrivacy", listOf(s.facePrivacy, s.faceStrength, analysis.faces)) {
-            Effects.facePrivacy(it, analysis.faces, s.facePrivacy, s.faceStrength)
+        Stage("facePrivacy", listOf(s.facePrivacy, s.faceStrength, analysis.hiddenFaces, analysis.hiddenAreas)) {
+            Effects.facePrivacy(it, analysis.hiddenFaces, s.facePrivacy, s.faceStrength, analysis.hiddenAreas)
         },
         Stage("backgroundBlur", listOf(s.backgroundBlur, s.blurMode, s.blurAngle, analysis)) {
             Effects.backgroundBlur(it, s.backgroundBlur, analysis.personMask, s.blurMode, s.blurAngle, analysis.faces)
         },
+        // Corrections come before the look, so the look grades the corrected photo.
+        Stage(
+            "adjust",
+            listOf(
+                s.exposure, s.contrast, s.highlights, s.shadows, s.warmth,
+                s.tint, s.saturation, s.clarity, s.sharpen, s.fade,
+            ),
+        ) { Adjust.apply(it, s) },
         Stage("haze", s.haze) { Effects.haze(it, s.haze) },
         Stage("grade", listOf(s.look, s.lookStrength)) { Effects.grade(it, s.look, s.lookStrength) },
         Stage("duotone", listOf(s.duotone, s.duotoneAmount, s.duotoneBackgroundOnly, analysis)) {
@@ -52,12 +60,13 @@ object Renderer {
             )
         },
         Stage("frame", s.frame) { RetroFx.frame(it, s.frame) },
+        Stage("text", s.texts) { TextFx.render(it, s.texts, text) },
     )
 
     /** Renders [src] from scratch. Use a [RenderCache] for a live preview. */
-    fun render(src: Image, s: EditSettings, analysis: Analysis): Image {
+    fun render(src: Image, s: EditSettings, analysis: Analysis, text: TextRasterizer? = null): Image {
         var img = src
-        for (stage in stages(s, analysis)) img = stage.apply(img)
+        for (stage in stages(s, analysis, text)) img = stage.apply(img)
         return if (img === src) src.copy() else img
     }
 }
@@ -70,7 +79,7 @@ object Renderer {
  *
  * Stages that are switched off return their input, so they cost no memory here.
  */
-class RenderCache {
+class RenderCache(private val text: TextRasterizer? = null) {
     private var source: Image? = null
     private val keys = ArrayList<Any>()
     private val outputs = ArrayList<Image>()
@@ -90,7 +99,7 @@ class RenderCache {
         var img = src
         var reusing = true
         var ran = 0
-        for ((i, stage) in Renderer.stages(s, analysis).withIndex()) {
+        for ((i, stage) in Renderer.stages(s, analysis, text).withIndex()) {
             if (reusing && i < keys.size && keys[i] == stage.key) {
                 img = outputs[i]
                 continue
@@ -127,11 +136,11 @@ class RenderCache {
 
 /**
  * Live rendering of a photo with its crop. The cropped picture and the detection
- * results moved into the crop are kept until the geometry changes, so the
+ * results (corrected by the user, moved into the crop) are kept until they change, so the
  * [RenderCache] sees the same input image and can reuse its stages.
  */
-class PhotoRenderer {
-    private val cache = RenderCache()
+class PhotoRenderer(text: TextRasterizer? = null) {
+    private val cache = RenderCache(text)
     private var frameKey: Pair<Image, Geometry>? = null
     private var frame: Image? = null
     private var analysisKey: List<Any>? = null
@@ -150,10 +159,12 @@ class PhotoRenderer {
         return cache.render(image, s, analysisFor(src, s, analysis), checkpoint)
     }
 
-    private fun analysisFor(src: Image, s: EditSettings, analysis: Analysis): Analysis {
-        val key = listOf(analysis, s.geometry, src.width, src.height)
+    /** Detection results with the user's corrections, moved into the cropped picture. */
+    @Synchronized
+    fun analysisFor(src: Image, s: EditSettings, analysis: Analysis): Analysis {
+        val key = listOf(analysis, s.geometry, s.visibleFaces, s.hiddenAreas, s.maskStrokes, src.width, src.height)
         frameAnalysis?.let { if (analysisKey == key) return it }
-        return GeometryOps.apply(analysis, s.geometry, src.width, src.height).also {
+        return GeometryOps.apply(s.corrected(analysis, src.width, src.height), s.geometry, src.width, src.height).also {
             frameAnalysis = it
             analysisKey = key
         }

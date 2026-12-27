@@ -5,6 +5,8 @@ enum class FacePrivacy(val label: String) {
     OFF("Off"),
     BLUR("Blur"),
     PIXELATE("Pixelate"),
+    BLOCK("Square blur"),
+    SOLID("Black box"),
 }
 
 /** The kind of blur used for the background. */
@@ -36,6 +38,23 @@ data class EditSettings(
     /** Direction of motion blur, 0..1 mapped to 0..180 degrees. */
     val blurAngle: Float = 0f,
     val haze: Float = 0f,
+    /** Detected faces (by index) the user chose to leave visible. */
+    val visibleFaces: Set<Int> = emptySet(),
+    /** Extra areas to hide, drawn by hand, normalized to the uncropped photo. */
+    val hiddenAreas: List<Box> = emptyList(),
+    /** Hand-painted corrections to the person cutout. */
+    val maskStrokes: List<MaskStroke> = emptyList(),
+    // Adjustments, -1..1 with 0 as neutral (sharpen and fade: 0..1)
+    val exposure: Float = 0f,
+    val contrast: Float = 0f,
+    val highlights: Float = 0f,
+    val shadows: Float = 0f,
+    val warmth: Float = 0f,
+    val tint: Float = 0f,
+    val saturation: Float = 0f,
+    val clarity: Float = 0f,
+    val sharpen: Float = 0f,
+    val fade: Float = 0f,
     // Light
     val flare: FlareStyle = FlareStyle.OFF,
     val flareAmount: Float = 0.7f,
@@ -73,10 +92,47 @@ data class EditSettings(
     val frame: FrameStyle = FrameStyle.OFF,
     /** Crop, rotation and flip, applied before every effect. */
     val geometry: Geometry = Geometry(),
+    /** Text on top of everything else. */
+    val texts: List<TextLayer> = emptyList(),
 ) {
+    /** Clears every effect. What was set up for this one photo stays: crop, face choices and cutout fixes. */
+    fun cleared(): EditSettings = EditSettings(
+        geometry = geometry,
+        stampDate = stampDate,
+        visibleFaces = visibleFaces,
+        hiddenAreas = hiddenAreas,
+        maskStrokes = maskStrokes,
+    )
+
+    /**
+     * This edit without anything that was placed by hand on the current photo, so it
+     * can be used on a different one. Text stays, for captions shared by a set.
+     */
+    fun forAnotherPhoto(): EditSettings = copy(
+        flareX = null,
+        flareY = null,
+        stampDate = null,
+        geometry = Geometry(),
+        visibleFaces = emptySet(),
+        hiddenAreas = emptyList(),
+        maskStrokes = emptyList(),
+    )
+
+    /**
+     * Detection results with the user's corrections: which faces to hide, areas
+     * drawn by hand, and the painted person cutout. [analysis] and the result cover
+     * the uncropped photo of [width] x [height].
+     */
+    fun corrected(analysis: Analysis, width: Int, height: Int): Analysis = analysis.copy(
+        personMask = MaskBrush.apply(analysis.personMask, maskStrokes, width, height),
+        hiddenFaces = analysis.faces.filterIndexed { i, _ -> i !in visibleFaces },
+        hiddenAreas = hiddenAreas,
+    )
+
     /**
      * Switches to [look] and loads the effects that suit it, the way preset-based
-     * editors do. Privacy, background blur, the crop and a placed flare position are kept.
+     * editors do. Privacy, background blur, adjustments, text, the crop and a placed
+     * flare position are kept.
      */
     fun withLook(look: Look): EditSettings {
         val base = EditSettings(
@@ -90,6 +146,20 @@ data class EditSettings(
             flareY = flareY,
             stampDate = stampDate,
             geometry = geometry,
+            visibleFaces = visibleFaces,
+            hiddenAreas = hiddenAreas,
+            maskStrokes = maskStrokes,
+            exposure = exposure,
+            contrast = contrast,
+            highlights = highlights,
+            shadows = shadows,
+            warmth = warmth,
+            tint = tint,
+            saturation = saturation,
+            clarity = clarity,
+            sharpen = sharpen,
+            fade = fade,
+            texts = texts,
         )
         return when (look) {
             Look.NONE -> base
