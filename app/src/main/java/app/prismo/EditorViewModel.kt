@@ -347,10 +347,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 "Saved to Pictures/Prismo"
             } catch (e: OutOfMemoryError) {
                 // Big photos on small phones: try once more at a size that fits.
+                val fallback = min(FALLBACK_EXPORT_EDGE, options.size.maxEdge * 2 / 3)
                 try {
                     draftRenderer.clear()
-                    saved = exportAndSave(uri, settings, analysis, options, min(options.size.maxEdge, FALLBACK_EXPORT_EDGE))
-                    "Saved to Pictures/Prismo at a smaller size (not enough memory for full size)"
+                    saved = exportAndSave(uri, settings, analysis, options, fallback)
+                    "Saved to Pictures/Prismo at ${fallback}px (not enough memory for full size)"
                 } catch (e: OutOfMemoryError) {
                     "Not enough memory to export this photo. Try a smaller size."
                 } catch (e: Exception) {
