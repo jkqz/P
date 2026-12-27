@@ -12,16 +12,34 @@ android {
         applicationId = "app.prismo"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI passes the build number so every release is newer than the last.
+        val build = (findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
+        versionCode = build
+        versionName = "0.2.$build"
+
+        // GitHub repo ("owner/name") whose releases the in-app updater checks.
+        val updateRepo = (findProperty("updateRepo") as String?) ?: "jkqz/P"
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
+    }
+
+    signingConfigs {
+        // Updates only install over an app signed with the same key, so releases
+        // use a fixed keystore supplied by CI. Without one we fall back to the debug key.
+        val keystore = System.getenv("PRISMO_KEYSTORE_FILE")
+        if (keystore != null && file(keystore).exists()) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("PRISMO_KEYSTORE_PASSWORD")
+                keyAlias = "prismo"
+                keyPassword = System.getenv("PRISMO_KEYSTORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signed with the debug key so the CI build can be installed directly.
-            // Replace with a real signing config before publishing to the Play Store.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
@@ -36,6 +54,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

@@ -86,16 +86,51 @@ object Effects {
     // ---- Blur ----------------------------------------------------------------
 
     /**
-     * Portrait-style background blur. With a person mask the person stays sharp;
-     * without one the whole frame gets a soft dreamy blur.
+     * Background blur. With a person mask the person stays sharp; without one the
+     * whole frame is blurred. [mode] picks a round lens blur, a directional motion
+     * blur along [angle] (0..1 = 0..180 degrees) or a zoom burst centred on the subject.
      */
-    fun backgroundBlur(src: Image, amount: Float, personMask: Mask?): Image {
+    fun backgroundBlur(
+        src: Image,
+        amount: Float,
+        personMask: Mask?,
+        mode: BlurMode = BlurMode.LENS,
+        angle: Float = 0f,
+        faces: List<Box> = emptyList(),
+    ): Image {
         if (amount <= 0f) return src
-        val blurred = Ops.blur(src, amount * src.longEdge * 0.035f)
+        val blurred = when (mode) {
+            BlurMode.LENS -> Ops.blur(src, amount * src.longEdge * 0.035f)
+            BlurMode.MOTION -> MotionFx.motionBlur(src, amount * src.longEdge * 0.12f, angle)
+            BlurMode.ZOOM -> {
+                val (cx, cy) = subjectCenter(personMask, faces)
+                MotionFx.zoomBlur(src, amount * 0.22f, cx, cy)
+            }
+        }
         if (personMask == null) return blurred
         val m = Ops.prepareMask(personMask, src.width, src.height, feather = src.longEdge * 0.004f)
         val out = IntArray(src.pixels.size) { i -> mixPixel(blurred.pixels[i], src.pixels[i], m[i]) }
         return Image(src.width, src.height, out)
+    }
+
+    /** Where the subject is: the first face, else the centre of the person mask, else the frame centre. */
+    internal fun subjectCenter(mask: Mask?, faces: List<Box>): Pair<Float, Float> {
+        faces.firstOrNull()?.let { return it.centerX to it.centerY }
+        if (mask != null) {
+            var sx = 0.0
+            var sy = 0.0
+            var sw = 0.0
+            for (i in mask.values.indices) {
+                val v = mask.values[i]
+                if (v > 0.5f) {
+                    sx += (i % mask.width) * v.toDouble()
+                    sy += (i / mask.width) * v.toDouble()
+                    sw += v
+                }
+            }
+            if (sw > 0) return (sx / sw / mask.width).toFloat() to (sy / sw / mask.height).toFloat()
+        }
+        return 0.5f to 0.5f
     }
 
     /** Soft diffusion glow over the whole frame, like a Pro-Mist filter. */

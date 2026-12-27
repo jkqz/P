@@ -6,25 +6,36 @@ Everything runs on the phone; no photo leaves the device.
 
 ## What it does
 
-**Looks** (each one also loads matching texture effects, which you can then tweak)
+**Looks** (each one also loads matching effects, which you can then tweak)
 
 | Look | Feel |
 | --- | --- |
-| Cinematic | Teal shadows, warm highlights, soft S-curve, cinema bars |
-| Faded film | Muted, cool, lifted blacks, haze and grain, like an expired roll |
+| Cinematic | Teal shadows, warm highlights, soft S-curve, cinema bars, anamorphic flare |
+| Faded film | Muted, cool, lifted blacks, haze, halation and a light leak |
 | Dystopian | Bleached, sickly green-yellow, crushed blacks, heavy grain, dust and scratches |
-| Cyberpunk | Neon gradient map (violet, magenta, cyan), bloom, RGB fringing, scanlines |
+| Cyberpunk | Neon gradient map (violet, magenta, cyan), bloom, RGB fringing, scanlines, blue streak flare |
+| Vaporwave | Pastel pink and teal, holographic sheen, prism split |
+| Matrix | Phosphor green, glitches, scanlines |
+| Golden hour | Warm sunset tones, halo flare, light leak |
+| Arctic | Cold, desaturated, icy shadows, starburst |
+| Infrared | False-colour infrared film with halation |
 | Noir | Hard black and white with grain |
 
-**Privacy & blur**
+**Blur**
 
 - Hide faces: every detected face is blurred or pixelated (ML Kit face detection).
-- Background blur: the person stays sharp and the background melts away
-  (ML Kit selfie segmentation). With no person found, it softens the whole photo.
+- Background blur in three styles: lens (round, like portrait mode), motion
+  (directional streaks at any angle) and zoom (a burst toward the subject).
+  The person stays sharp (ML Kit selfie segmentation); with no person found,
+  the whole photo is blurred.
 - Dreamy haze: a Pro-Mist style glow.
 
-**Effects**: film grain, dust & scratches, neon glow, chromatic aberration,
-vignette, scanlines, cinema bars.
+**Light**: lens flares (anamorphic streak, prism ghosts, starburst, halo ring)
+that sit on the brightest spot or wherever you tap; neon glow; halation; light
+leaks; holographic rainbow sheen.
+
+**Effects**: film grain, dust & scratches, chromatic aberration, prism split,
+glitch, vignette, scanlines, cinema bars.
 
 Hold the photo to compare with the original. **Save** renders at up to 3072 px
 and writes a JPEG to `Pictures/Prismo`. You can also share a photo to Prismo
@@ -49,3 +60,26 @@ Needs JDK 17 and the Android SDK (API 35).
 Every push also builds an installable APK on GitHub Actions: open the run under
 **Actions → Android build** and download the `prismo-apk` artifact. That APK is
 signed with a debug key, which is fine for sideloading but not for the Play Store.
+
+## In-app updates
+
+Every push to `main` publishes a GitHub release (`v0.2.<build>`) with a signed
+APK. When the app starts it checks the latest release; if it is newer, a banner
+offers **Update**, which downloads the APK and hands it to Android's installer.
+The first time, Android asks you to allow Prismo to install apps.
+
+Setup, once:
+
+1. Add two repository secrets under **Settings → Secrets and variables → Actions**:
+   `PRISMO_KEYSTORE_BASE64` (the release keystore, base64-encoded) and
+   `PRISMO_KEYSTORE_PASSWORD`. Every release must be signed with this same key,
+   or Android refuses to install it over the old version. Keep a backup of it.
+2. The phone must be able to read the releases without signing in, so the
+   releases have to live in a public repo. Either make this repo public, or
+   create a public repo for releases only and set:
+   - repository variable `PRISMO_UPDATE_REPO` to `owner/name` of that repo, and
+   - repository secret `PRISMO_RELEASE_TOKEN` to a fine-grained token with
+     "Contents: read and write" on that repo.
+
+Builds signed with another key (such as earlier test builds) can't be updated
+in place: uninstall them once and install a release.

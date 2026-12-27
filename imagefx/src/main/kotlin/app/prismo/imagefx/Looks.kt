@@ -12,6 +12,11 @@ enum class Look(val label: String) {
     FADED_FILM("Faded film"),
     DYSTOPIAN("Dystopian"),
     CYBERPUNK("Cyberpunk"),
+    VAPORWAVE("Vaporwave"),
+    MATRIX("Matrix"),
+    GOLDEN_HOUR("Golden hour"),
+    ARCTIC("Arctic"),
+    INFRARED("Infrared"),
     NOIR("Noir"),
     ;
 
@@ -23,6 +28,11 @@ enum class Look(val label: String) {
             FADED_FILM -> fadedFilm(r, g, b, out)
             DYSTOPIAN -> dystopian(r, g, b, out)
             CYBERPUNK -> cyberpunk(r, g, b, out)
+            VAPORWAVE -> vaporwave(r, g, b, out)
+            MATRIX -> matrix(r, g, b, out)
+            GOLDEN_HOUR -> goldenHour(r, g, b, out)
+            ARCTIC -> arctic(r, g, b, out)
+            INFRARED -> infrared(r, g, b, out)
             NOIR -> noir(r, g, b, out)
         }
         out[0] = clamp01(out[0]); out[1] = clamp01(out[1]); out[2] = clamp01(out[2])
@@ -97,7 +107,7 @@ private fun cyberpunk(r0: Float, g0: Float, b0: Float, out: FloatArray) {
     r = lerp(l2, r, 1.35f); g = lerp(l2, g, 1.35f); b = lerp(l2, b, 1.35f)
     // Gradient map from luminance.
     val m = FloatArray(3)
-    gradientMap(sCurve(l, 0.5f), m)
+    gradientMap(neonStops, sCurve(l, 0.5f), m)
     set(
         out,
         sCurve(lerp(r, m[0], 0.55f), 0.4f),
@@ -115,16 +125,86 @@ private val neonStops = arrayOf(
     floatArrayOf(1.00f, 0.90f, 1.00f, 1.00f),
 )
 
-private fun gradientMap(t: Float, out: FloatArray) {
-    for (i in 1 until neonStops.size) {
-        val a = neonStops[i - 1]
-        val b = neonStops[i]
-        if (t <= b[0] || i == neonStops.size - 1) {
+/** Maps a 0..1 value through colour stops of the form (position, r, g, b). */
+private fun gradientMap(stops: Array<FloatArray>, t: Float, out: FloatArray) {
+    for (i in 1 until stops.size) {
+        val a = stops[i - 1]
+        val b = stops[i]
+        if (t <= b[0] || i == stops.size - 1) {
             val k = clamp01((t - a[0]) / (b[0] - a[0]))
             set(out, lerp(a[1], b[1], k), lerp(a[2], b[2], k), lerp(a[3], b[3], k))
             return
         }
     }
+}
+
+private val vaporStops = arrayOf(
+    floatArrayOf(0.00f, 0.16f, 0.06f, 0.30f),
+    floatArrayOf(0.35f, 0.55f, 0.22f, 0.68f),
+    floatArrayOf(0.60f, 1.00f, 0.50f, 0.74f),
+    floatArrayOf(0.82f, 0.50f, 0.92f, 0.95f),
+    floatArrayOf(1.00f, 1.00f, 0.96f, 0.98f),
+)
+
+/** Pastel pink and teal, lifted purple blacks: 80s mall at dusk. */
+private fun vaporwave(r: Float, g: Float, b: Float, out: FloatArray) {
+    val l = luma(r, g, b)
+    val m = FloatArray(3)
+    gradientMap(vaporStops, l, m)
+    val sat = 1.15f
+    set(
+        out,
+        fade(lerp(lerp(l, r, sat), m[0], 0.6f), 0.06f),
+        fade(lerp(lerp(l, g, sat), m[1], 0.6f), 0.03f),
+        fade(lerp(lerp(l, b, sat), m[2], 0.6f), 0.1f),
+    )
+}
+
+/** Phosphor green monochrome with a little original colour bleeding through. */
+private fun matrix(r: Float, g: Float, b: Float, out: FloatArray) {
+    val l = sCurve(luma(r, g, b), 0.7f)
+    val gr = l.pow(0.85f)
+    set(
+        out,
+        lerp(l.pow(1.6f) * 0.35f, r, 0.12f),
+        lerp(gr, g, 0.12f),
+        lerp(l.pow(1.4f) * 0.4f, b, 0.12f),
+    )
+}
+
+/** Warm, glowing, slightly hazy sunset light. */
+private fun goldenHour(r0: Float, g0: Float, b0: Float, out: FloatArray) {
+    var r = sCurve(r0, 0.3f) * 1.07f + 0.03f
+    var g = sCurve(g0, 0.3f) * 1.0f + 0.012f
+    var b = sCurve(b0, 0.3f) * 0.8f
+    val l = luma(r, g, b)
+    r = lerp(l, r, 1.12f); g = lerp(l, g, 1.12f); b = lerp(l, b, 1.12f)
+    r += 0.05f * l * l
+    g += 0.02f * l * l
+    set(out, fade(r, 0.02f), fade(g, 0.015f), fade(b, 0.02f))
+}
+
+/** Cold, desaturated, clean whites with icy blue shadows. */
+private fun arctic(r0: Float, g0: Float, b0: Float, out: FloatArray) {
+    val l0 = luma(r0, g0, b0)
+    var r = lerp(l0, r0, 0.45f)
+    var g = lerp(l0, g0, 0.45f)
+    var b = lerp(l0, b0, 0.45f)
+    r = sCurve(r * 0.9f, 0.3f)
+    g = sCurve(g * 0.98f, 0.3f)
+    b = sCurve(b * 1.06f + 0.04f, 0.3f)
+    set(out, fade(r, 0.04f), fade(g, 0.06f), fade(b, 0.09f))
+}
+
+/** False-colour infrared film: foliage turns hot pink and red, skies go deep. */
+private fun infrared(r: Float, g: Float, b: Float, out: FloatArray) {
+    // Rough Aerochrome channel swap: green drives red, red drives green.
+    var nr = g * 1.05f + r * 0.15f
+    var ng = r * 0.75f + b * 0.1f
+    var nb = b * 0.9f + g * 0.1f
+    val l = luma(nr, ng, nb)
+    nr = lerp(l, nr, 1.25f); ng = lerp(l, ng, 1.25f); nb = lerp(l, nb, 1.25f)
+    set(out, sCurve(nr, 0.5f), sCurve(ng, 0.5f), sCurve(nb, 0.5f))
 }
 
 /** High-contrast black and white with a hint of cold. */
