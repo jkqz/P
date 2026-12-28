@@ -18,6 +18,7 @@ import app.prismo.imagefx.GeometryOps
 import app.prismo.imagefx.History
 import app.prismo.imagefx.Image
 import app.prismo.imagefx.Look
+import app.prismo.imagefx.MaskRefine
 import app.prismo.imagefx.MaskStroke
 import app.prismo.imagefx.Ops
 import app.prismo.imagefx.PhotoRenderer
@@ -82,7 +83,7 @@ data class EditorUiState(
 class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private val resolver = app.contentResolver
-    private val analyzer = PhotoAnalyzer()
+    private val analyzer = PhotoAnalyzer(app)
     private val prefs = EditorPrefs(app)
 
     private val _state = MutableStateFlow(
@@ -181,7 +182,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun cutoutOverlay(image: Image, analysis: Analysis): Bitmap? {
         val mask = previewRenderer.analysisFor(image, _state.value.settings, analysis).personMask ?: return null
-        val pixels = IntArray(mask.values.size) { i -> ((mask.values[i] * 120f).roundToInt() shl 24) or CUTOUT_TINT }
+        val pixels = IntArray(mask.values.size) { i -> ((MaskRefine.firm(mask.values[i]) * 120f).roundToInt() shl 24) or CUTOUT_TINT }
         return Bitmap.createBitmap(pixels, mask.width, mask.height, Bitmap.Config.ARGB_8888)
     }
 

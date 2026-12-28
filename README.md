@@ -36,7 +36,7 @@ a colour-pop edit.
   a box over anything else to hide it too, such as a number plate.
 - Background blur in three styles: lens (round, like portrait mode), motion
   (directional streaks at any angle) and zoom (a burst toward the subject).
-  The person stays sharp (ML Kit selfie segmentation); with no person found,
+  The person stays sharp (EfficientDet-Lite2 finds each person, MediaPipe's selfie model outlines them one by one); with no person found,
   the whole photo is blurred.
 - Fix the cutout: paint over the photo to correct which parts stay sharp.
 - Dreamy haze: a Pro-Mist style glow.

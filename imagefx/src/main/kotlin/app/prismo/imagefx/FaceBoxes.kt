@@ -79,6 +79,13 @@ object FaceBoxes {
         return kept
     }
 
+    /** Appends those of [extra] that are not among [known] yet; the known faces keep their place and size. */
+    fun addNew(known: List<Box>, extra: List<Box>, threshold: Float = 0.35f): List<Box> {
+        val out = ArrayList(known)
+        for (b in merge(extra, threshold)) if (out.none { overlap(it, b) > threshold }) out.add(b)
+        return out
+    }
+
     /** Intersection over the smaller box's area: 1 when one box sits inside the other. */
     internal fun overlap(a: Box, b: Box): Float {
         val iw = min(a.right, b.right) - max(a.left, b.left)

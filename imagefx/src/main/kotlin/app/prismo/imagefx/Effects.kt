@@ -151,7 +151,10 @@ object Effects {
         if (personMask == null) return blur(src)
         // Person weight per pixel, with the outline snapped to hair and other fine edges.
         val m = MaskRefine.refine(src, personMask)
-        val blurred = blurBehind(src, m, blur)
+        // Anything that might be the person stays out of the blur, or their colour would glow around them.
+        val maybePerson = MaskRefine.resample(personMask, src.width, src.height)
+        for (i in maybePerson.indices) maybePerson[i] = max(m[i], smoothstep(0.05f, 0.4f, maybePerson[i]))
+        val blurred = blurBehind(src, maybePerson, blur)
         val out = Parallel.pixels(src.width, src.height) { i -> mixPixel(blurred.pixels[i], src.pixels[i], m[i]) }
         return Image(src.width, src.height, out)
     }
