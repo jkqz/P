@@ -40,6 +40,12 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Built for the Galaxy S24 Ultra and other 64-bit ARM phones only. This drops the
+            // ML Kit native libraries for 32-bit ARM and x86, roughly half the APK. Debug builds
+            // keep every ABI so the x86_64 emulator tests still run.
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
@@ -56,6 +62,14 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    packaging {
+        jniLibs {
+            // Compress native libraries in the APK. A smaller update download beats
+            // the slightly faster load of uncompressed libraries.
+            useLegacyPackaging = true
+        }
     }
 }
 
