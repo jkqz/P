@@ -8,4 +8,6 @@ captures/
 .kotlin/
 
 # Test photos downloaded by CI for the on-device detection tests.
-/app/src/androidTest/assets/
+/app/src/androidTest/assets/*
+!/app/src/androidTest/assets/people/
+/app/src/androidTest/assets/people/*.jpg

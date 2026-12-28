@@ -40,6 +40,12 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Built for the Galaxy S24 Ultra and other 64-bit ARM phones only. This drops the
+            // ML Kit native libraries for 32-bit ARM and x86, roughly half the APK. Debug builds
+            // keep every ABI so the x86_64 emulator tests still run.
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
@@ -56,6 +62,19 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    androidResources {
+        // The person models are memory-mapped straight from the APK.
+        noCompress += "tflite"
+    }
+
+    packaging {
+        jniLibs {
+            // Compress native libraries in the APK. A smaller update download beats
+            // the slightly faster load of uncompressed libraries.
+            useLegacyPackaging = true
+        }
     }
 }
 
@@ -77,7 +96,7 @@ dependencies {
     implementation(libs.coroutines.core)
     implementation(libs.coroutines.play.services)
     implementation(libs.mlkit.face)
-    implementation(libs.mlkit.selfie)
+    implementation(libs.tflite)
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
