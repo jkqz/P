@@ -32,7 +32,8 @@ a colour-pop edit.
 **Blur**
 
 - Hide faces: every detected face gets a round blur, a mosaic, a square blur or
-  a black box (ML Kit face detection). Tap a face to leave it visible, or drag
+  a black box (ML Kit face
+  detection, plus the outline model for faces that are turned or partly covered). Tap a face to leave it visible, or drag
   a box over anything else to hide it too, such as a number plate.
 - Background blur in three styles: lens (round, like portrait mode), motion
   (directional streaks at any angle) and zoom (a burst toward the subject).

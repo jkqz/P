@@ -15,6 +15,9 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+/** What a close-up shows, point by point: how likely it is a person at all, and how likely it is their face. */
+class Outline(val person: Mask, val face: Mask)
+
 /**
  * The two on-device models behind the person cutout, both from Google's MediaPipe
  * (Apache 2.0): EfficientDet-Lite2 finds the people, the multiclass selfie model
@@ -65,9 +68,9 @@ class PersonModels(private val context: Context) : AutoCloseable {
         return PersonDetection.decode(person, 1, shifts, anchors, w.toFloat(), h.toFloat())
     }
 
-    /** How likely each point of [crop] is part of a person (skin, hair, clothes or something worn). */
+    /** Marks the person in [crop] (skin, hair, clothes and things worn) and the skin of their face. */
     @Synchronized
-    fun outline(photo: Bitmap, crop: PixelRect): Mask {
+    fun outline(photo: Bitmap, crop: PixelRect): Outline {
         val model = segmenter ?: load("models/person_segmenter.tflite").also { segmenter = it }
         val part = if (crop.width == photo.width && crop.height == photo.height) {
             photo
@@ -84,10 +87,12 @@ class PersonModels(private val context: Context) : AutoCloseable {
         // so the average of both is steadier along the outline.
         val straight = outlineOnce(model, pixels, mirrored = false)
         val mirrored = outlineOnce(model, pixels, mirrored = true)
-        return Mask(n, n, FloatArray(n * n) { i -> (straight[i] + mirrored[i]) / 2f })
+        fun average(a: FloatArray, b: FloatArray) = Mask(n, n, FloatArray(n * n) { i -> (a[i] + b[i]) / 2f })
+        return Outline(average(straight.first, mirrored.first), average(straight.second, mirrored.second))
     }
 
-    private fun outlineOnce(model: Interpreter, pixels: IntArray, mirrored: Boolean): FloatArray {
+    /** Person and face likelihoods, always the right way round. */
+    private fun outlineOnce(model: Interpreter, pixels: IntArray, mirrored: Boolean): Pair<FloatArray, FloatArray> {
         val n = SEGMENTER_SIZE
         fun at(i: Int) = if (mirrored) i - i % n + (n - 1 - i % n) else i
         val input = buffer(n * n * 3 * 4)
@@ -102,13 +107,17 @@ class PersonModels(private val context: Context) : AutoCloseable {
         model.run(input, output)
         output.rewind()
         val logits = FloatArray(n * n * SEGMENTER_CLASSES).also { output.asFloatBuffer().get(it) }
-        return FloatArray(n * n) { i ->
+        val person = FloatArray(n * n)
+        val face = FloatArray(n * n)
+        for (i in 0 until n * n) {
             // Softmax; class 0 is the background, so the person is everything else.
             val o = at(i) * SEGMENTER_CLASSES
             var others = 0f
             for (c in 1 until SEGMENTER_CLASSES) others += exp(logits[o + c] - logits[o])
-            others / (1f + others)
+            person[i] = others / (1f + others)
+            face[i] = exp(logits[o + FACE_SKIN] - logits[o]) / (1f + others)
         }
+        return person to face
     }
 
     /** The bitmap at [w] x [h]. Halves it first while it is far too big, so no pixels are skipped. */
@@ -152,6 +161,7 @@ class PersonModels(private val context: Context) : AutoCloseable {
         const val DETECTOR_SIZE = 448
         const val SEGMENTER_SIZE = 256
         const val SEGMENTER_CLASSES = 6
+        const val FACE_SKIN = 3
 
         /** The Galaxy S24 Ultra has six fast cores; four leave room for face detection next to this. */
         const val THREADS = 4

@@ -79,6 +79,65 @@ object FaceBoxes {
         return kept
     }
 
+    /**
+     * The face of [person] according to [skin], a mask over [crop] of how likely each point is
+     * facial skin: the box around its largest patch that lies on the person, or null. Unlike a
+     * face detector this needs no eyes or mouth, so it finds faces that are turned or half covered.
+     */
+    fun fromSkin(person: Box, crop: PixelRect, skin: Mask, imageWidth: Int, imageHeight: Int): Box? {
+        val w = skin.width
+        val seen = BooleanArray(w * skin.height)
+        val stack = IntArray(w * skin.height)
+        var best: Box? = null
+        var bestSize = MIN_SKIN_CELLS - 1
+        for (start in seen.indices) {
+            if (seen[start] || skin.values[start] <= SKIN_THRESHOLD) continue
+            var top = 0
+            var size = 0
+            var x0 = w
+            var y0 = skin.height
+            var x1 = 0
+            var y1 = 0
+            stack[top++] = start
+            seen[start] = true
+            while (top > 0) {
+                val i = stack[--top]
+                val x = i % w
+                val y = i / w
+                size++
+                x0 = min(x0, x); x1 = max(x1, x + 1)
+                y0 = min(y0, y); y1 = max(y1, y + 1)
+                fun visit(j: Int) {
+                    if (!seen[j] && skin.values[j] > SKIN_THRESHOLD) {
+                        seen[j] = true
+                        stack[top++] = j
+                    }
+                }
+                if (x > 0) visit(i - 1)
+                if (x < w - 1) visit(i + 1)
+                if (y > 0) visit(i - w)
+                if (y < skin.height - 1) visit(i + w)
+            }
+            if (size <= bestSize) continue
+            val sx = crop.width.toFloat() / w
+            val sy = crop.height.toFloat() / skin.height
+            val box = Box.fromPixels(
+                crop.left + x0 * sx, crop.top + y0 * sy, crop.left + x1 * sx, crop.top + y1 * sy,
+                imageWidth, imageHeight,
+            )
+            if (box.centerX in person.left..person.right && box.centerY in person.top..person.bottom) {
+                best = box
+                bestSize = size
+            }
+        }
+        return best
+    }
+
+    private const val SKIN_THRESHOLD = 0.5f
+
+    /** Smaller patches, out of 256 x 256, are specks. */
+    private const val MIN_SKIN_CELLS = 40
+
     /** Appends those of [extra] that are not among [known] yet; the known faces keep their place and size. */
     fun addNew(known: List<Box>, extra: List<Box>, threshold: Float = 0.35f): List<Box> {
         val out = ArrayList(known)

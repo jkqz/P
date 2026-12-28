@@ -38,11 +38,9 @@ class PeopleTest {
     @Test
     fun cropsStayInsideThePhotoAndHoldThePerson() {
         for (box in listOf(Box(0f, 0.1f, 0.2f, 1f), Box(0.7f, 0f, 1f, 0.3f), Box(0f, 0f, 1f, 1f), Box(0.5f, 0.5f, 0.501f, 0.501f))) {
-            for (crop in listOf(PeopleMask.cropFor(box, 1440, 1080), PeopleMask.headCrop(box, 1440, 1080))) {
-                assertTrue(crop.left >= 0 && crop.top >= 0 && crop.width > 0 && crop.height > 0)
-                assertTrue(crop.right <= 1440 && crop.bottom <= 1080, "$crop")
-            }
             val c = PeopleMask.cropFor(box, 1440, 1080)
+            assertTrue(c.left >= 0 && c.top >= 0 && c.width > 0 && c.height > 0)
+            assertTrue(c.right <= 1440 && c.bottom <= 1080, "$c")
             assertTrue(c.left <= box.left * 1440 + 1 && c.right >= box.right * 1440 - 1, "$box in $c")
             assertTrue(c.top <= box.top * 1080 + 1 && c.bottom >= box.bottom * 1080 - 1, "$box in $c")
         }
@@ -74,6 +72,24 @@ class PeopleTest {
         val row = 50 * 400
         assertTrue(m[row + 206] == 0f, "background past the outline is still ${m[row + 206]} person")
         assertTrue(m[row + 188] == 1f, "the person lost ${1 - m[row + 188]} inside the outline")
+    }
+
+    @Test
+    fun faceComesFromTheLargestSkinPatchOnThePerson() {
+        val person = Box(0.5f, 0f, 1f, 1f)
+        val crop = PixelRect(400, 0, 600, 600)
+        // On a 60 x 60 mask: a big patch on a neighbour, a face on the person, and a speck.
+        val skin = Mask(60, 60, FloatArray(3600) { i ->
+            val x = i % 60
+            val y = i / 60
+            if ((x < 8 && y < 40) || (x in 30..39 && y in 10..21) || (x == 50 && y == 50)) 0.9f else 0.1f
+        })
+        val face = FaceBoxes.fromSkin(person, crop, skin, 1000, 600)!!
+        near(0.7f, face.left)
+        near(0.8f, face.right)
+        near(100f / 600, face.top)
+        near(220f / 600, face.bottom)
+        assertEquals(null, FaceBoxes.fromSkin(person, crop, Mask(60, 60), 1000, 600))
     }
 
     @Test

@@ -112,7 +112,7 @@ class DetectionDeviceTest {
         var spill = 0.0
         var missing = 0.0
         var marked = 0
-        var quickFound = 0
+        var mlKitFound = 0
         var found = 0
         var offPerson = 0
         var ms = 0L
@@ -131,7 +131,7 @@ class DetectionDeviceTest {
             fun hits(faces: List<Box>) =
                 noses.count { (x, y) -> faces.any { x in it.left..it.right && y in it.top..it.bottom } }
             marked += noses.size
-            quickFound += hits(quick)
+            mlKitFound += hits(quick)
             found += hits(analysis.faces)
             offPerson += analysis.faces.count {
                 val x = (it.centerX * image.width).toInt().coerceIn(0, image.width - 1)
@@ -159,12 +159,12 @@ class DetectionDeviceTest {
             log("people/$id: overlap ${"%.2f".format(iou)}, faces ${hits(analysis.faces)}/${noses.size}, ${analysis.faces.size} boxes")
         }
         log(
-            "people: overlap %.3f, spill %.3f, missing %.3f; faces %d of %d (%d without the second look), %d off a person; %d ms each"
-                .format(overlap, spill, missing, found, marked, quickFound, offPerson, ms / lines.size),
+            "people: overlap %.3f, spill %.3f, missing %.3f; faces %d of %d (%d with ML Kit alone), %d off a person; %d ms each"
+                .format(overlap, spill, missing, found, marked, mlKitFound, offPerson, ms / lines.size),
         )
         assertTrue("overlap with the true outline is only $overlap", overlap > 0.70)
-        assertTrue("the second look lost faces", found >= quickFound)
-        assertTrue("found only $found of $marked faces", found >= marked * 0.7)
+        assertTrue("looking at skin added no faces", found > mlKitFound)
+        assertTrue("found only $found of $marked faces", found >= marked * 0.85)
     }
 
     companion object {

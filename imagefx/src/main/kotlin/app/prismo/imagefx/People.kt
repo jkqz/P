@@ -140,14 +140,6 @@ class PeopleMask(private val photoWidth: Int, private val photoHeight: Int, maxE
             return window(person.centerX * photoWidth, person.centerY * photoHeight, side, photoWidth, photoHeight)
         }
 
-        /** Where the head of [person] should be: the top of their box, with room around it. */
-        fun headCrop(person: Box, photoWidth: Int, photoHeight: Int): PixelRect {
-            val pw = person.width * photoWidth
-            val ph = person.height * photoHeight
-            val side = max(min(pw, ph), ph * 0.4f) * 1.2f
-            return window(person.centerX * photoWidth, person.top * photoHeight + side * 0.42f, side, photoWidth, photoHeight)
-        }
-
         /** A rough body for a [face] that no person box covers. */
         fun bodyFor(face: Box) = Box(
             clamp01(face.centerX - face.width * 1.6f), clamp01(face.top - face.height * 0.6f),
