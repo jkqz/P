@@ -49,6 +49,10 @@ data class Box(val left: Float, val top: Float, val right: Float, val bottom: Fl
 data class Analysis(
     val faces: List<Box> = emptyList(),
     val personMask: Mask? = null,
+    /** The faces to hide: all of them unless the user chose to show some. */
+    val hiddenFaces: List<Box> = faces,
+    /** Areas the user drew to be hidden, covered exactly as drawn. */
+    val hiddenAreas: List<Box> = emptyList(),
 )
 
 // ---- Packed-pixel helpers -------------------------------------------------

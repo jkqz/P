@@ -10,33 +10,45 @@ import app.prismo.PhotoIO.toBitmap
 import app.prismo.PhotoIO.toImage
 import app.prismo.imagefx.Analysis
 import app.prismo.imagefx.AspectRatio
+import app.prismo.imagefx.Box
 import app.prismo.imagefx.EditSettings
+import app.prismo.imagefx.FacePrivacy
 import app.prismo.imagefx.Geometry
 import app.prismo.imagefx.GeometryOps
 import app.prismo.imagefx.History
 import app.prismo.imagefx.Image
 import app.prismo.imagefx.Look
+import app.prismo.imagefx.MaskRefine
+import app.prismo.imagefx.MaskStroke
 import app.prismo.imagefx.Ops
 import app.prismo.imagefx.PhotoRenderer
 import app.prismo.imagefx.Preset
+import app.prismo.imagefx.TextLayer
 import app.prismo.imagefx.withLookIntensity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/** Progress of applying one edit to several photos. */
+data class BatchProgress(val done: Int, val total: Int)
 
 data class EditorUiState(
     val original: Bitmap? = null,
@@ -57,6 +69,12 @@ data class EditorUiState(
     val presets: List<Preset> = emptyList(),
     val presetThumbnails: Map<String, Bitmap> = emptyMap(),
     val exportOptions: ExportOptions = ExportOptions(),
+    /** Which text is being edited, an index into the settings' texts. */
+    val selectedText: Int? = null,
+    /** While fixing the cutout: the person tinted, transparent elsewhere, same shape as the preview. */
+    val cutout: Bitmap? = null,
+    val brushing: Boolean = false,
+    val batch: BatchProgress? = null,
     val message: String? = null,
     /** The last saved photo, offered for sharing with [message]. */
     val savedUri: Uri? = null,
@@ -65,7 +83,7 @@ data class EditorUiState(
 class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private val resolver = app.contentResolver
-    private val analyzer = PhotoAnalyzer()
+    private val analyzer = PhotoAnalyzer(app)
     private val prefs = EditorPrefs(app)
 
     private val _state = MutableStateFlow(
@@ -80,8 +98,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private var loadJob: Job? = null
 
     // Each keeps the per-stage results for its own resolution, so a slider only re-runs its stage onward.
-    private val previewRenderer = PhotoRenderer()
-    private val draftRenderer = PhotoRenderer()
+    private val previewRenderer = PhotoRenderer(AndroidText)
+    private val draftRenderer = PhotoRenderer(AndroidText)
 
     /** How long the last full-preview render took; slow ones get a quick draft first. */
     private var lastPreviewMs = 0L
@@ -95,42 +113,77 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         // Re-render the preview whenever the photo, the settings, the analysis or the crop mode change.
+        val requests = combine(
+            previewSource,
+            _state.map { it.settings }.distinctUntilChanged(),
+            _state.map { it.analysis }.distinctUntilChanged(),
+            _state.map { it.cropping }.distinctUntilChanged(),
+        ) { image, settings, analysis, cropping -> RenderRequest(image, settings, analysis, cropping) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        viewModelScope.launch {
+            // A state flow skips to the newest request once a render is done, so the
+            // preview keeps moving during a drag instead of waiting for the finger to rest.
+            requests.collect { request ->
+                val image = request?.image ?: return@collect
+                if (request.cropping) {
+                    renderCropFrame(image, request.settings.geometry)
+                } else {
+                    renderPreview(image, request) { requests.value !== request }
+                }
+            }
+        }
         viewModelScope.launch {
             combine(
                 previewSource,
-                _state.map { it.settings }.distinctUntilChanged(),
+                _state.map { it.settings.maskStrokes to it.settings.geometry }.distinctUntilChanged(),
                 _state.map { it.analysis }.distinctUntilChanged(),
-                _state.map { it.cropping }.distinctUntilChanged(),
-            ) { image, settings, analysis, cropping -> RenderRequest(image, settings, analysis, cropping) }
-                .collectLatest { request ->
-                    val image = request.image ?: return@collectLatest
-                    val settings = request.settings
-                    if (request.cropping) {
-                        renderCropFrame(image, settings.geometry)
-                        return@collectLatest
+                _state.map { it.brushing }.distinctUntilChanged(),
+            ) { image, _, analysis, brushing -> if (brushing && image != null) image to analysis else null }
+                .collectLatest { shown ->
+                    val overlay = shown?.let { (image, analysis) ->
+                        withContext(Dispatchers.Default) { cutoutOverlay(image, analysis ?: Analysis()) }
                     }
-                    delay(16) // Let quick slider drags coalesce.
-                    val analysis = request.analysis ?: Analysis()
-                    val draft = draftSource
-                    if (lastPreviewMs > DRAFT_AFTER_MS && draft != null) {
-                        // While a slider moves, show a quarter-size render right away;
-                        // the sharp one follows once the finger rests.
-                        val quick = withContext(Dispatchers.Default) {
-                            draftRenderer.render(draft, settings, analysis) { ensureActive() }.toBitmap()
-                        }
-                        _state.update { it.copy(rendered = quick) }
-                        delay(DRAFT_HOLD_MS)
-                    }
-                    val start = SystemClock.elapsedRealtime()
-                    val (rendered, base) = withContext(Dispatchers.Default) {
-                        // Throws as soon as a newer edit arrives, instead of finishing a stale frame.
-                        val out = previewRenderer.render(image, settings, analysis) { ensureActive() }.toBitmap()
-                        out to baseFor(image, settings.geometry)
-                    }
-                    lastPreviewMs = SystemClock.elapsedRealtime() - start
-                    _state.update { it.copy(rendered = rendered, base = base) }
+                    _state.update { it.copy(cutout = overlay) }
                 }
         }
+    }
+
+    private suspend fun renderPreview(image: Image, request: RenderRequest, outdated: () -> Boolean) {
+        val settings = request.settings
+        val analysis = request.analysis ?: Analysis()
+        val draft = draftSource
+        val slow = lastPreviewMs > DRAFT_AFTER_MS && draft != null
+        if (slow && draft != null) {
+            // While a slider moves, show a quarter-size render right away;
+            // the sharp one follows once the finger rests.
+            val quick = withContext(Dispatchers.Default) { draftRenderer.render(draft, settings, analysis).toBitmap() }
+            if (sourceIs(image)) _state.update { it.copy(rendered = quick) }
+            delay(DRAFT_HOLD_MS)
+            if (outdated()) return
+        }
+        val start = SystemClock.elapsedRealtime()
+        try {
+            val (rendered, base) = withContext(Dispatchers.Default) {
+                // Give up on a slow render as soon as a newer edit arrives; quick ones always finish.
+                val out = previewRenderer.render(image, settings, analysis) { if (slow && outdated()) throw Outdated() }
+                out.toBitmap() to baseFor(image, settings.geometry)
+            }
+            lastPreviewMs = SystemClock.elapsedRealtime() - start
+            // Another photo may have been opened meanwhile.
+            if (sourceIs(image)) _state.update { it.copy(rendered = rendered, base = base) }
+        } catch (_: Outdated) {
+            // The next request is already waiting.
+        }
+    }
+
+    private fun sourceIs(image: Image) = previewSource.value === image
+
+    private class Outdated : RuntimeException(null, null, false, false)
+
+    private fun cutoutOverlay(image: Image, analysis: Analysis): Bitmap? {
+        val mask = previewRenderer.analysisFor(image, _state.value.settings, analysis).personMask ?: return null
+        val pixels = IntArray(mask.values.size) { i -> ((MaskRefine.firm(mask.values[i]) * 120f).roundToInt() shl 24) or CUTOUT_TINT }
+        return Bitmap.createBitmap(pixels, mask.width, mask.height, Bitmap.Config.ARGB_8888)
     }
 
     private data class RenderRequest(
@@ -163,13 +216,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun open(uri: Uri) {
         loadJob?.cancel()
         sourceUri = uri
-        val settings = _state.value.settings.copy(
-            // A flare or a crop placed on the previous photo would land somewhere random on this one.
-            flareX = null,
-            flareY = null,
-            geometry = Geometry(),
-            stampDate = null,
-        )
+        // The look carries over; whatever was placed by hand would land somewhere random on this photo.
+        val settings = _state.value.settings.forAnotherPhoto().copy(texts = emptyList())
+        previewSource.value = null
         commitJob?.cancel()
         history.reset(settings)
         _state.update {
@@ -183,6 +232,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 base = null,
                 cropFrame = null,
                 cropping = false,
+                selectedText = null,
+                cutout = null,
                 settings = settings,
                 canUndo = false,
                 canRedo = false,
@@ -250,7 +301,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun applyPreset(preset: Preset) = updateSettings { preset.applyTo(it) }
 
     /** Clears every effect. The crop stays, since it is usually wanted with any look. */
-    fun reset() = updateSettings { EditSettings(geometry = it.geometry, stampDate = it.stampDate) }
+    fun reset() = updateSettings { it.cleared() }
 
     fun undo() {
         commitNow()
@@ -306,6 +357,80 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         updateGeometry { it.withAspect(ratio, photo.width, photo.height) }
     }
 
+    // ---- Faces and hidden areas ----------------------------------------------
+
+    /** Shows or hides one detected face. */
+    fun toggleFace(index: Int) = updateSettings {
+        it.copy(visibleFaces = if (index in it.visibleFaces) it.visibleFaces - index else it.visibleFaces + index)
+    }
+
+    /** Hides an extra [area], given on the picture as shown. */
+    fun hideArea(area: Box) {
+        val photo = _state.value.original ?: return
+        updateSettings {
+            val onPhoto = GeometryOps.toSource(area, it.geometry, photo.width, photo.height) ?: return@updateSettings it
+            it.copy(
+                hiddenAreas = it.hiddenAreas + onPhoto,
+                facePrivacy = if (it.facePrivacy == FacePrivacy.OFF) FacePrivacy.BLUR else it.facePrivacy,
+            )
+        }
+    }
+
+    fun removeArea(index: Int) = updateSettings {
+        it.copy(hiddenAreas = it.hiddenAreas.filterIndexed { i, _ -> i != index })
+    }
+
+    // ---- Cutout brush --------------------------------------------------------
+
+    fun setBrushing(on: Boolean) = _state.update { it.copy(brushing = on) }
+
+    /**
+     * Adds a brush stroke. [points] are x, y pairs and [radius] a fraction of the long
+     * edge, both on the picture as shown.
+     */
+    fun paintCutout(points: List<Float>, radius: Float, add: Boolean) {
+        val photo = _state.value.original ?: return
+        updateSettings {
+            val g = it.geometry
+            val (ow, oh) = g.outputSize(photo.width, photo.height)
+            val m = g.outputToSource(photo.width, photo.height)
+            // Straightening enlarges the picture, so the brush covers a little less of the photo.
+            val scale = sqrt(kotlin.math.abs(m.a * m.d - m.b * m.c))
+            val stroke = MaskStroke(
+                points = GeometryOps.toSource(points, g, photo.width, photo.height),
+                radius = radius * max(ow, oh) * scale / max(photo.width, photo.height),
+                add = add,
+            )
+            it.copy(maskStrokes = it.maskStrokes + stroke)
+        }
+    }
+
+    fun clearCutoutFixes() = updateSettings { it.copy(maskStrokes = emptyList()) }
+
+    // ---- Text ----------------------------------------------------------------
+
+    fun addText(text: String) {
+        updateSettings { s ->
+            // Start from the last text's style, a little lower, so a second line is quick to add.
+            val last = s.texts.lastOrNull()
+            val layer = last?.copy(text = text, x = 0.5f, y = (last.y + 0.15f).let { if (it > 0.95f) 0.2f else it })
+                ?: TextLayer(text)
+            s.copy(texts = s.texts + layer)
+        }
+        _state.update { it.copy(selectedText = it.settings.texts.lastIndex) }
+    }
+
+    fun selectText(index: Int?) = _state.update { it.copy(selectedText = index) }
+
+    fun updateText(index: Int, transform: (TextLayer) -> TextLayer) = updateSettings { s ->
+        s.copy(texts = s.texts.mapIndexed { i, layer -> if (i == index) transform(layer) else layer })
+    }
+
+    fun removeText(index: Int) {
+        updateSettings { s -> s.copy(texts = s.texts.filterIndexed { i, _ -> i != index }) }
+        _state.update { it.copy(selectedText = null) }
+    }
+
     // ---- Presets -------------------------------------------------------------
 
     fun savePreset(name: String) {
@@ -336,31 +461,97 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun save() {
         val uri = sourceUri ?: return
         if (_state.value.saving) return
-        val settings = _state.value.settings
-        val analysis = _state.value.analysis ?: Analysis()
-        val options = _state.value.exportOptions
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
+            // Never save before the faces are known: they would go out unblurred.
+            val ready = _state.first { !it.analyzing }
+            if (sourceUri != uri) {
+                _state.update { it.copy(saving = false) }
+                return@launch
+            }
+            val options = ready.exportOptions
             var saved: Uri? = null
             val message = try {
-                saved = exportAndSave(uri, settings, analysis, options, options.size.maxEdge)
-                "Saved to Pictures/Prismo"
+                val (result, edge) = exportWithRetry(uri, ready.settings, ready.analysis ?: Analysis(), options)
+                saved = result
+                if (edge == options.size.maxEdge) "Saved to Pictures/Prismo"
+                else "Saved to Pictures/Prismo at ${edge}px (not enough memory for full size)"
             } catch (e: OutOfMemoryError) {
-                // Big photos on small phones: try once more at a size that fits.
-                val fallback = min(FALLBACK_EXPORT_EDGE, options.size.maxEdge * 2 / 3)
-                try {
-                    draftRenderer.clear()
-                    saved = exportAndSave(uri, settings, analysis, options, fallback)
-                    "Saved to Pictures/Prismo at ${fallback}px (not enough memory for full size)"
-                } catch (e: OutOfMemoryError) {
-                    "Not enough memory to export this photo. Try a smaller size."
-                } catch (e: Exception) {
-                    "Saving failed: ${e.message}"
-                }
+                "Not enough memory to export this photo. Try a smaller size."
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 "Saving failed: ${e.message}"
             }
             _state.update { it.copy(saving = false, message = message, savedUri = saved) }
+        }
+    }
+
+    private var batchJob: Job? = null
+
+    /**
+     * Applies the current look, effects, privacy style and text to each of [uris] and
+     * saves the results. Faces and people are detected in every photo separately.
+     */
+    fun saveBatch(uris: List<Uri>) {
+        if (uris.isEmpty() || _state.value.saving) return
+        val settings = _state.value.settings.forAnotherPhoto()
+        val options = _state.value.exportOptions
+        _state.update { it.copy(saving = true, batch = BatchProgress(0, uris.size)) }
+        batchJob = viewModelScope.launch {
+            var saved = 0
+            var failed = 0
+            var withoutFaces = 0
+            try {
+                for ((i, uri) in uris.withIndex()) {
+                    try {
+                        val small = withContext(Dispatchers.IO) { PhotoIO.decode(resolver, uri, PREVIEW_EDGE) }
+                        val analysis = analyzer.analyze(small)
+                        small.recycle()
+                        val taken = withContext(Dispatchers.IO) { PhotoIO.captureDate(resolver, uri) }
+                        exportWithRetry(uri, settings.copy(stampDate = taken), analysis, options)
+                        saved++
+                        if (settings.facePrivacy != FacePrivacy.OFF && analysis.faces.isEmpty()) withoutFaces++
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: OutOfMemoryError) {
+                        failed++
+                    } catch (e: Exception) {
+                        failed++
+                    }
+                    _state.update { it.copy(batch = BatchProgress(i + 1, uris.size)) }
+                }
+            } finally {
+                val message = buildString {
+                    append(if (saved == 1) "Saved 1 photo" else "Saved $saved photos").append(" to Pictures/Prismo.")
+                    if (failed > 0) append(" $failed couldn't be saved.")
+                    if (withoutFaces > 0) append(" No faces were found in $withoutFaces, so nothing was hidden there. Check before sharing.")
+                }
+                _state.update { it.copy(saving = false, batch = null, message = message, savedUri = null) }
+            }
+        }
+    }
+
+    /** Stops after the photo that is being saved now. */
+    fun cancelBatch() {
+        batchJob?.cancel()
+    }
+
+    /** Exports at the chosen size, or once more at a smaller one if memory runs out. Returns the size used. */
+    private suspend fun exportWithRetry(
+        uri: Uri,
+        settings: EditSettings,
+        analysis: Analysis,
+        options: ExportOptions,
+    ): Pair<Uri, Int> {
+        val edge = options.size.maxEdge
+        return try {
+            exportAndSave(uri, settings, analysis, options, edge) to edge
+        } catch (e: OutOfMemoryError) {
+            // Big photos on small phones: try once more at a size that fits.
+            draftRenderer.clear()
+            val fallback = min(FALLBACK_EXPORT_EDGE, edge * 2 / 3)
+            exportAndSave(uri, settings, analysis, options, fallback) to fallback
         }
     }
 
@@ -383,7 +574,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val out = withContext(Dispatchers.Default) {
             val full = decoded.toImage()
             decoded.recycle()
-            Ops.fit(GeometryOps.render(full, settings, analysis), maxEdge).toBitmap()
+            Ops.fit(GeometryOps.render(full, settings, analysis, AndroidText), maxEdge).toBitmap()
         }
         return try {
             withContext(Dispatchers.IO) { PhotoIO.saveToGallery(resolver, out, options.format, options.quality) }
@@ -409,5 +600,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         const val DRAFT_HOLD_MS = 120L
         const val MAX_DECODE_EDGE = 5000
         const val COMMIT_DELAY_MS = 450L
+
+        /** Pink, without alpha. */
+        private const val CUTOUT_TINT = 0xFF3DCB
     }
 }

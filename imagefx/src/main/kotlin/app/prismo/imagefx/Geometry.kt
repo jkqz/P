@@ -166,10 +166,10 @@ data class Affine(val a: Float, val b: Float, val tx: Float, val c: Float, val d
 object GeometryOps {
 
     /** Crops and turns [src] as [s] asks, then runs the effect stack on the result. */
-    fun render(src: Image, s: EditSettings, analysis: Analysis): Image {
+    fun render(src: Image, s: EditSettings, analysis: Analysis, text: TextRasterizer? = null): Image {
         val g = s.geometry
-        if (g.isIdentity) return Renderer.render(src, s, analysis)
-        return Renderer.render(apply(src, g), s, apply(analysis, g, src.width, src.height))
+        val corrected = s.corrected(analysis, src.width, src.height)
+        return Renderer.render(apply(src, g), s, apply(corrected, g, src.width, src.height), text)
     }
 
     fun apply(src: Image, g: Geometry): Image {
@@ -193,25 +193,49 @@ object GeometryOps {
         val (ow, oh) = g.outputSize(srcWidth, srcHeight)
         val toSource = g.outputToSource(srcWidth, srcHeight)
         val toOutput = toSource.inverse()
-        val faces = analysis.faces.mapNotNull { f ->
-            val xs = FloatArray(4)
-            val ys = FloatArray(4)
-            var i = 0
-            for (fx in floatArrayOf(f.left, f.right)) for (fy in floatArrayOf(f.top, f.bottom)) {
-                val sx = fx * srcWidth
-                val sy = fy * srcHeight
-                xs[i] = toOutput.mapX(sx, sy) / ow
-                ys[i] = toOutput.mapY(sx, sy) / oh
-                i++
-            }
-            val box = Box(
-                clamp01(xs.min()), clamp01(ys.min()),
-                clamp01(xs.max()), clamp01(ys.max()),
-            )
-            if (box.width > 0.002f && box.height > 0.002f) box else null
-        }
+        fun move(boxes: List<Box>) = boxes.mapNotNull { mapBox(it, toOutput, srcWidth, srcHeight, ow, oh) }
         val mask = analysis.personMask?.let { transformMask(it, toSource, srcWidth, srcHeight, ow, oh) }
-        return Analysis(faces = faces, personMask = mask)
+        return Analysis(
+            faces = move(analysis.faces),
+            personMask = mask,
+            hiddenFaces = move(analysis.hiddenFaces),
+            hiddenAreas = move(analysis.hiddenAreas),
+        )
+    }
+
+    /** Where a box on the photo ends up in the cropped picture, or null when it is cropped away. */
+    fun toOutput(box: Box, g: Geometry, srcWidth: Int, srcHeight: Int): Box? {
+        val (ow, oh) = g.outputSize(srcWidth, srcHeight)
+        return mapBox(box, g.outputToSource(srcWidth, srcHeight).inverse(), srcWidth, srcHeight, ow, oh)
+    }
+
+    /** The area of the photo under a box drawn on the cropped picture. */
+    fun toSource(box: Box, g: Geometry, srcWidth: Int, srcHeight: Int): Box? {
+        val (ow, oh) = g.outputSize(srcWidth, srcHeight)
+        return mapBox(box, g.outputToSource(srcWidth, srcHeight), ow, oh, srcWidth, srcHeight)
+    }
+
+    /** Maps x, y pairs normalized to the cropped picture onto the photo. */
+    fun toSource(points: List<Float>, g: Geometry, srcWidth: Int, srcHeight: Int): List<Float> {
+        val (ow, oh) = g.outputSize(srcWidth, srcHeight)
+        val m = g.outputToSource(srcWidth, srcHeight)
+        return points.chunked(2).flatMap { (x, y) ->
+            listOf(m.mapX(x * ow, y * oh) / srcWidth, m.mapY(x * ow, y * oh) / srcHeight)
+        }
+    }
+
+    /** The upright box around [box] after the transform [m], or null when nothing of it is left in the frame. */
+    private fun mapBox(box: Box, m: Affine, fromW: Int, fromH: Int, toW: Int, toH: Int): Box? {
+        val xs = FloatArray(4)
+        val ys = FloatArray(4)
+        var i = 0
+        for (fx in floatArrayOf(box.left, box.right)) for (fy in floatArrayOf(box.top, box.bottom)) {
+            xs[i] = m.mapX(fx * fromW, fy * fromH) / toW
+            ys[i] = m.mapY(fx * fromW, fy * fromH) / toH
+            i++
+        }
+        val out = Box(clamp01(xs.min()), clamp01(ys.min()), clamp01(xs.max()), clamp01(ys.max()))
+        return if (out.width > 0.002f && out.height > 0.002f) out else null
     }
 
     private fun transformMask(mask: Mask, toSource: Affine, srcW: Int, srcH: Int, outW: Int, outH: Int): Mask {

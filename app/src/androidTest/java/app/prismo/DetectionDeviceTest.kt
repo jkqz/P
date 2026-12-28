@@ -6,12 +6,12 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.prismo.imagefx.Analysis
+import app.prismo.imagefx.Box
 import app.prismo.imagefx.EditSettings
 import app.prismo.imagefx.FacePrivacy
 import app.prismo.imagefx.MaskRefine
 import app.prismo.imagefx.Renderer
 import app.prismo.PhotoIO.toImage
-import com.google.mlkit.vision.common.InputImage
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -22,14 +22,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Runs the real ML Kit face detection and person segmentation on real photos.
+ * Runs the real face detection and person cutout on real photos.
  * The photos are public test images that CI downloads into androidTest/assets
  * before the run (see .github/workflows/android.yml); without them these tests skip.
  */
 @RunWith(AndroidJUnit4::class)
 class DetectionDeviceTest {
 
-    private val analyzer = PhotoAnalyzer()
+    private val analyzer = PhotoAnalyzer(InstrumentationRegistry.getInstrumentation().targetContext)
 
     @After
     fun tearDown() = analyzer.close()
@@ -77,29 +77,94 @@ class DetectionDeviceTest {
         assertNotNull("no person found", mask)
         val coverage = mask!!.values.count { it > 0.5f }.toFloat() / mask.values.size
         log("addams-family: person mask covers ${(coverage * 100).toInt()}%")
-        // The selfie model is made for close-ups and finds only part of this full-length group:
-        // the first emulator run measured 13%. Guard against it getting worse.
-        assertTrue("person mask covers only $coverage", coverage > 0.10f)
+        // The whole-photo model used before found only 13% here.
+        assertTrue("person mask covers only $coverage", coverage > 0.20f)
     }
 
     @Test
     fun segmentationAndRefinementWorkEndToEnd() = runBlocking {
         val bitmap = photo("messi5.jpg")
-        val mask = analyzer.segment(InputImage.fromBitmap(bitmap, 0))
-        val faces = analyzer.detectFaces(bitmap)
+        val (faces, mask) = analyzer.analyze(bitmap)
         log("messi5: ${faces.size} faces, mask ${mask?.let { "${it.width}x${it.height}" }}")
         assertTrue("no face found", faces.isNotEmpty())
+        assertNotNull("no person found", mask)
         val image = bitmap.toImage()
-        if (mask != null) {
-            val refined = MaskRefine.refine(image, mask)
-            assertEquals(image.width * image.height, refined.size)
-            assertTrue(refined.all { it in 0f..1f })
-        }
+        val refined = MaskRefine.refine(image, mask!!)
+        assertEquals(image.width * image.height, refined.size)
+        assertTrue(refined.all { it in 0f..1f })
         val settings = EditSettings(facePrivacy = FacePrivacy.BLUR, backgroundBlur = 0.6f)
         val start = System.nanoTime()
         val out = Renderer.render(image, settings, Analysis(faces, mask))
         log("messi5: privacy + background blur rendered in ${(System.nanoTime() - start) / 1_000_000} ms")
         assertEquals(image.width, out.width)
+    }
+
+    /**
+     * Photos from the COCO validation set with outlines and faces marked by hand
+     * (annotations CC BY 4.0, cocodataset.org). Each line of faces.txt is a photo id
+     * and the nose of every face that shows both eyes.
+     */
+    @Test
+    fun outlinesAndFacesMatchHandMarkedPhotos() = runBlocking {
+        val lines = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("people/faces.txt").bufferedReader().use { it.readLines() }.filter { it.isNotBlank() }
+        var overlap = 0.0
+        var spill = 0.0
+        var missing = 0.0
+        var marked = 0
+        var mlKitFound = 0
+        var found = 0
+        var offPerson = 0
+        var ms = 0L
+        for (line in lines) {
+            val id = line.substringBefore(' ')
+            val noses = line.split(' ').drop(1).map { p -> p.split(',').let { it[0].toFloat() to it[1].toFloat() } }
+            val bitmap = photo("people/$id.jpg")
+            val truth = photo("people/$id.png").toImage()
+            val image = bitmap.toImage()
+            fun isPerson(i: Int) = (truth.pixels[i] and 0xFF) > 127
+
+            val quick = analyzer.detectFaces(bitmap)
+            val start = System.nanoTime()
+            val analysis = analyzer.analyze(bitmap)
+            ms += (System.nanoTime() - start) / 1_000_000
+            fun hits(faces: List<Box>) =
+                noses.count { (x, y) -> faces.any { x in it.left..it.right && y in it.top..it.bottom } }
+            marked += noses.size
+            mlKitFound += hits(quick)
+            found += hits(analysis.faces)
+            offPerson += analysis.faces.count {
+                val x = (it.centerX * image.width).toInt().coerceIn(0, image.width - 1)
+                val y = (it.centerY * image.height).toInt().coerceIn(0, image.height - 1)
+                !isPerson(y * image.width + x)
+            }
+
+            val mask = analysis.personMask?.let { MaskRefine.refine(image, it) } ?: FloatArray(image.pixels.size)
+            var both = 0
+            var either = 0
+            var outside = 0.0
+            var inside = 0.0
+            var person = 0
+            for (i in mask.indices) {
+                val t = isPerson(i)
+                val m = mask[i] > 0.5f
+                if (t && m) both++
+                if (t || m) either++
+                if (t) { person++; inside += 1 - mask[i] } else outside += mask[i]
+            }
+            val iou = both.toDouble() / either.coerceAtLeast(1)
+            overlap += iou / lines.size
+            spill += outside / person.coerceAtLeast(1) / lines.size
+            missing += inside / person.coerceAtLeast(1) / lines.size
+            log("people/$id: overlap ${"%.2f".format(iou)}, faces ${hits(analysis.faces)}/${noses.size}, ${analysis.faces.size} boxes")
+        }
+        log(
+            "people: overlap %.3f, spill %.3f, missing %.3f; faces %d of %d (%d with ML Kit alone), %d off a person; %d ms each"
+                .format(overlap, spill, missing, found, marked, mlKitFound, offPerson, ms / lines.size),
+        )
+        assertTrue("overlap with the true outline is only $overlap", overlap > 0.70)
+        assertTrue("looking at skin added no faces", found > mlKitFound)
+        assertTrue("found only $found of $marked faces", found >= marked * 0.85)
     }
 
     companion object {

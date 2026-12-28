@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.prismo.BatchProgress
 import app.prismo.EditorUiState
 import app.prismo.EditorViewModel
 import app.prismo.imagefx.BlurMode
@@ -117,10 +118,21 @@ fun EditorScreen(viewModel: EditorViewModel, updates: UpdateViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var comparing by rememberSaveable { mutableStateOf(false) }
     var exportOpen by rememberSaveable { mutableStateOf(false) }
-    val cropping = PanelTab.entries[tab] == PanelTab.CROP && state.original != null
+    var blurTool by rememberSaveable { mutableStateOf(BlurTool.NONE) }
+    var brushAdds by rememberSaveable { mutableStateOf(true) }
+    var brushSize by rememberSaveable { mutableFloatStateOf(0.035f) }
+    val batchPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_BATCH)) { uris ->
+        viewModel.saveBatch(uris)
+    }
+    val currentTab = PanelTab.entries[tab]
+    val hasPhoto = state.original != null
+    val cropping = currentTab == PanelTab.CROP && hasPhoto
+    val tool = if (currentTab == PanelTab.PRIVACY && hasPhoto) blurTool else BlurTool.NONE
 
     LaunchedEffect(cropping) { viewModel.setCropping(cropping) }
+    LaunchedEffect(tool) { viewModel.setBrushing(tool == BlurTool.CUTOUT) }
     BackHandler(enabled = cropping) { tab = PanelTab.LOOKS.ordinal }
+    BackHandler(enabled = tool != BlurTool.NONE) { blurTool = BlurTool.NONE }
 
     LaunchedEffect(state.message) {
         val message = state.message ?: return@LaunchedEffect
@@ -128,7 +140,7 @@ fun EditorScreen(viewModel: EditorViewModel, updates: UpdateViewModel) {
         val result = snackbar.showSnackbar(
             message,
             actionLabel = if (shareUri != null) "Share" else null,
-            duration = if (shareUri != null) SnackbarDuration.Long else SnackbarDuration.Short,
+            duration = if (shareUri != null || message.length > 60) SnackbarDuration.Long else SnackbarDuration.Short,
         )
         viewModel.consumeMessage()
         if (result == SnackbarResult.ActionPerformed && shareUri != null) {
@@ -156,6 +168,7 @@ fun EditorScreen(viewModel: EditorViewModel, updates: UpdateViewModel) {
                 onExport = { exportOpen = true },
             )
             UpdateBanner(updateState, onUpdate = updates::update, onDismiss = updates::dismiss)
+            state.batch?.let { BatchBanner(it, onCancel = viewModel::cancelBatch) }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 when {
                     state.original == null && !state.loading -> EmptyState(onPick = pickPhoto)
@@ -163,6 +176,14 @@ fun EditorScreen(viewModel: EditorViewModel, updates: UpdateViewModel) {
                         viewModel.updateGeometry { it.copy(crop = crop) }
                     }
                     comparing -> CompareView(state)
+                    tool == BlurTool.FACES -> FaceEditor(
+                        state,
+                        onToggleFace = viewModel::toggleFace,
+                        onHideArea = viewModel::hideArea,
+                        onRemoveArea = viewModel::removeArea,
+                    )
+                    tool == BlurTool.CUTOUT -> CutoutEditor(state, brushAdds, brushSize, viewModel::paintCutout)
+                    currentTab == PanelTab.TEXT -> TextEditor(state, viewModel::selectText, viewModel::updateText)
                     else -> PhotoPreview(state, onTap = { x, y ->
                         if (state.settings.flare != FlareStyle.OFF) {
                             viewModel.updateSettings { it.copy(flareX = x, flareY = y) }
@@ -174,8 +195,31 @@ fun EditorScreen(viewModel: EditorViewModel, updates: UpdateViewModel) {
                 ControlPanel(
                     state = state,
                     tab = tab,
-                    onTab = { tab = it },
+                    onTab = {
+                        tab = it
+                        blurTool = BlurTool.NONE
+                    },
                     viewModel = viewModel,
+                    blurTools = {
+                        PrivacyTab(
+                            state = state,
+                            tool = tool,
+                            onTool = { picked ->
+                                blurTool = picked
+                                comparing = false
+                                // Choosing faces only makes sense while faces are being hidden.
+                                if (picked == BlurTool.FACES && state.settings.facePrivacy == FacePrivacy.OFF) {
+                                    viewModel.updateSettings { it.copy(facePrivacy = FacePrivacy.BLUR) }
+                                }
+                            },
+                            brushAdds = brushAdds,
+                            onBrushAdds = { brushAdds = it },
+                            brushSize = brushSize,
+                            onBrushSize = { brushSize = it },
+                            onClearBrush = viewModel::clearCutoutFixes,
+                            onChange = viewModel::updateSettings,
+                        )
+                    },
                 )
             }
         }
@@ -190,6 +234,10 @@ fun EditorScreen(viewModel: EditorViewModel, updates: UpdateViewModel) {
             onSave = {
                 exportOpen = false
                 viewModel.save()
+            },
+            onBatch = {
+                exportOpen = false
+                batchPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
         )
     }
@@ -236,14 +284,13 @@ private fun TopBar(
                 )
             }
             IconButton(onClick = onReset) { Icon(Icons.Filled.Refresh, contentDescription = "Clear all effects") }
-            Spacer(Modifier.width(4.dp))
-            Button(onClick = onExport, enabled = !state.saving, contentPadding = PaddingValues(horizontal = 18.dp)) {
+            Button(onClick = onExport, enabled = !state.saving, contentPadding = PaddingValues(horizontal = 14.dp)) {
                 if (state.saving) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.Black)
                     Spacer(Modifier.width(8.dp))
                     Text("Saving")
                 } else {
-                    Text("Export", fontWeight = FontWeight.SemiBold)
+                    Text("Export", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -285,6 +332,30 @@ private fun UpdateBanner(state: UpdateState, onUpdate: () -> Unit, onDismiss: ()
             Spacer(Modifier.height(6.dp))
             LinearProgressIndicator(progress = { state.progress }, modifier = Modifier.fillMaxWidth())
         }
+    }
+}
+
+@Composable
+private fun BatchBanner(progress: BatchProgress, onCancel: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Saving photo ${minOf(progress.done + 1, progress.total)} of ${progress.total}. Keep Prismo open.",
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            TextButton(onClick = onCancel) { Text("Stop") }
+        }
+        LinearProgressIndicator(
+            progress = { progress.done.toFloat() / progress.total },
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -359,7 +430,7 @@ private fun PhotoPreview(state: EditorUiState, onTap: (Float, Float) -> Unit) {
 }
 
 @Composable
-private fun Hint(text: String, modifier: Modifier = Modifier) {
+internal fun Hint(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         modifier = modifier
@@ -437,8 +508,14 @@ private fun CompareView(state: EditorUiState) {
 }
 
 private enum class PanelTab(val label: String) {
-    LOOKS("Looks"), CROP("Crop"), PRIVACY("Blur"), LIGHT("Light"), EFFECTS("Effects")
+    LOOKS("Looks"), ADJUST("Adjust"), CROP("Crop"), PRIVACY("Blur"), LIGHT("Light"), EFFECTS("Effects"), TEXT("Text")
 }
+
+/** What touching the photo does while the Blur tab is open. */
+private enum class BlurTool { NONE, FACES, CUTOUT }
+
+/** Most photos one batch takes. */
+private const val MAX_BATCH = 30
 
 @Composable
 private fun ControlPanel(
@@ -446,6 +523,7 @@ private fun ControlPanel(
     tab: Int,
     onTab: (Int) -> Unit,
     viewModel: EditorViewModel,
+    blurTools: @Composable () -> Unit,
 ) {
     val onChange = viewModel::updateSettings
     Column(
@@ -478,9 +556,11 @@ private fun ControlPanel(
             when (PanelTab.entries[tab]) {
                 PanelTab.LOOKS -> LooksTab(state, viewModel)
                 PanelTab.CROP -> CropTab(state.settings.geometry, viewModel::setAspect, viewModel::updateGeometry)
-                PanelTab.PRIVACY -> PrivacyTab(state, onChange)
+                PanelTab.ADJUST -> AdjustTab(state.settings, onChange)
+                PanelTab.PRIVACY -> blurTools()
                 PanelTab.LIGHT -> LightTab(state.settings, onChange)
                 PanelTab.EFFECTS -> EffectsTab(state.settings, onChange)
+                PanelTab.TEXT -> TextTab(state, viewModel)
             }
         }
     }
@@ -661,40 +741,75 @@ private fun DuotoneControls(state: EditorUiState, onChange: ((EditSettings) -> E
 }
 
 @Composable
-private fun PrivacyTab(state: EditorUiState, onChange: ((EditSettings) -> EditSettings) -> Unit) {
+private fun PrivacyTab(
+    state: EditorUiState,
+    tool: BlurTool,
+    onTool: (BlurTool) -> Unit,
+    brushAdds: Boolean,
+    onBrushAdds: (Boolean) -> Unit,
+    brushSize: Float,
+    onBrushSize: (Float) -> Unit,
+    onClearBrush: () -> Unit,
+    onChange: ((EditSettings) -> EditSettings) -> Unit,
+) {
     val s = state.settings
     val analysis = state.analysis
-    SectionTitle("Hide faces")
-    Text(
-        when {
-            state.analyzing -> "Looking for faces…"
-            analysis == null || analysis.faces.isEmpty() -> "No faces found in this photo"
-            analysis.faces.size == 1 -> "1 face found"
-            else -> "${analysis.faces.size} faces found"
-        },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    ChipRow(FacePrivacy.entries, s.facePrivacy, { it.label }) { mode -> onChange { it.copy(facePrivacy = mode) } }
-    if (s.facePrivacy != FacePrivacy.OFF) {
-        LabeledSlider("Strength", s.faceStrength) { v -> onChange { it.copy(faceStrength = v) } }
-    }
-    Spacer(Modifier.height(8.dp))
-    SectionTitle("Background")
-    val noPerson = !state.analyzing && analysis?.personMask == null
-    if (noPerson) {
+    // While a tool is on, show only its own controls, so they fit without scrolling.
+    if (tool != BlurTool.CUTOUT) {
+        SectionTitle("Hide faces")
         Text(
-            "No person found, so blur softens the whole photo",
+            when {
+                state.analyzing -> "Looking for faces…"
+                analysis == null || analysis.faces.isEmpty() -> "No faces found in this photo"
+                analysis.faces.size == 1 -> "1 face found"
+                else -> "${analysis.faces.size} faces found"
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-    ChipRow(BlurMode.entries, s.blurMode, { it.label }) { mode -> onChange { it.copy(blurMode = mode) } }
-    LabeledSlider("Background blur", s.backgroundBlur) { v -> onChange { it.copy(backgroundBlur = v) } }
-    if (s.blurMode == BlurMode.MOTION) {
-        LabeledSlider("Direction", s.blurAngle, valueText = "${(s.blurAngle * 180).toInt()}°") { v ->
-            onChange { it.copy(blurAngle = v) }
+        ChipRow(FacePrivacy.entries, s.facePrivacy, { it.label }) { mode -> onChange { it.copy(facePrivacy = mode) } }
+        if (s.facePrivacy != FacePrivacy.OFF && s.facePrivacy != FacePrivacy.SOLID) {
+            LabeledSlider("Strength", s.faceStrength) { v -> onChange { it.copy(faceStrength = v) } }
         }
+        ToolChip("Choose faces or draw areas", tool == BlurTool.FACES) { on -> onTool(if (on) BlurTool.FACES else BlurTool.NONE) }
+    }
+    if (tool == BlurTool.FACES) return
+    if (tool == BlurTool.NONE) {
+        Spacer(Modifier.height(8.dp))
+        SectionTitle("Background")
+        val noPerson = !state.analyzing && analysis?.personMask == null
+        if (noPerson) {
+            Text(
+                "No person found, so blur softens the whole photo",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        ChipRow(BlurMode.entries, s.blurMode, { it.label }) { mode -> onChange { it.copy(blurMode = mode) } }
+        LabeledSlider("Background blur", s.backgroundBlur) { v -> onChange { it.copy(backgroundBlur = v) } }
+        if (s.blurMode == BlurMode.MOTION) {
+            LabeledSlider("Direction", s.blurAngle, valueText = "${(s.blurAngle * 180).toInt()}°") { v ->
+                onChange { it.copy(blurAngle = v) }
+            }
+        }
+    }
+    ToolChip("Fix the cutout by hand", tool == BlurTool.CUTOUT) { on -> onTool(if (on) BlurTool.CUTOUT else BlurTool.NONE) }
+    if (tool == BlurTool.CUTOUT) {
+        Text(
+            "Pink stays sharp. Everything else is background.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                ChipRow(listOf(true, false), brushAdds, { if (it) "Keep sharp" else "Background" }, onBrushAdds)
+            }
+            TextButton(onClick = onClearBrush, enabled = s.maskStrokes.isNotEmpty()) { Text("Start over") }
+        }
+        LabeledSlider("Brush size", brushSize, valueRange = 0.008f..0.12f, valueText = "${(brushSize * 100 / 0.12f).toInt()}") { v ->
+            onBrushSize(v)
+        }
+        return
     }
     LabeledSlider("Dreamy haze", s.haze) { v -> onChange { it.copy(haze = v) } }
 }
@@ -755,6 +870,19 @@ private fun LightTab(s: EditSettings, onChange: ((EditSettings) -> EditSettings)
     LabeledSlider("Double exposure", s.echo) { v -> onChange { it.copy(echo = v) } }
 }
 
+
+@Composable
+private fun ToolChip(label: String, active: Boolean, onActive: (Boolean) -> Unit) {
+    FilterChip(
+        selected = active,
+        onClick = { onActive(!active) },
+        label = { Text(if (active) "Done" else label) },
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+        ),
+    )
+}
 
 @Composable
 internal fun <T> ChipRow(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {

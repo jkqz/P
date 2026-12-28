@@ -31,12 +31,22 @@ a colour-pop edit.
 
 **Blur**
 
-- Hide faces: every detected face is blurred or pixelated (ML Kit face detection).
+- Hide faces: every detected face gets a round blur, a mosaic, a square blur or
+  a black box (ML Kit face
+  detection, plus the outline model for faces that are turned or partly covered). Tap a face to leave it visible, or drag
+  a box over anything else to hide it too, such as a number plate.
 - Background blur in three styles: lens (round, like portrait mode), motion
   (directional streaks at any angle) and zoom (a burst toward the subject).
-  The person stays sharp (ML Kit selfie segmentation); with no person found,
+  The person stays sharp (EfficientDet-Lite2 finds each person, MediaPipe's selfie model outlines them one by one); with no person found,
   the whole photo is blurred.
+- Fix the cutout: paint over the photo to correct which parts stay sharp.
 - Dreamy haze: a Pro-Mist style glow.
+
+**Adjust**: exposure, contrast, highlights, shadows, warmth, tint, saturation,
+clarity, sharpen and fade. These run before the look, so any look works on top.
+
+**Text**: neon, plain, outline, glitch and label styles in five fonts. Drag to
+move, pinch to resize and turn.
 
 **Light**: lens flares (anamorphic streak, prism ghosts, starburst, halo ring)
 that sit on the brightest spot or wherever you tap; neon glow; halation; light
@@ -65,7 +75,8 @@ instant photo border, camcorder viewfinder.
 
 **Export**: Max (4096 px), High (3072 px), Medium (2048 px) or Social (1080 px),
 as JPEG, PNG or WebP with a quality setting, into `Pictures/Prismo`. Share
-straight from the confirmation. You can also share a photo to Prismo or pick
+straight from the confirmation. *Apply this edit to more photos* runs the same
+look, effects, text and face hiding on up to 30 photos, detecting faces in each. You can also share a photo to Prismo or pick
 it from "Edit with".
 
 ## Project layout

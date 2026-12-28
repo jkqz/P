@@ -64,6 +64,11 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        // The person models are memory-mapped straight from the APK.
+        noCompress += "tflite"
+    }
+
     packaging {
         jniLibs {
             // Compress native libraries in the APK. A smaller update download beats
@@ -91,9 +96,12 @@ dependencies {
     implementation(libs.coroutines.core)
     implementation(libs.coroutines.play.services)
     implementation(libs.mlkit.face)
-    implementation(libs.mlkit.selfie)
+    implementation(libs.tflite)
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.junit)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
 }
