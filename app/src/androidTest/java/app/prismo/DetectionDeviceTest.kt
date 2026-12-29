@@ -133,6 +133,11 @@ class DetectionDeviceTest {
         for (name in names) {
             val bitmap = photo(name)
             val analysis = analyzer.analyze(bitmap)
+            // Compact enough to redraw the covers from the log: face box, then the band's three points.
+            for ((face, e) in analysis.faces.zip(analysis.eyes)) {
+                val points = listOf(face.left, face.top, face.right, face.bottom, e.centerX, e.centerY, e.endX, e.endY, e.edgeX, e.edgeY)
+                log("band ${name.substringAfter('/')} ${points.joinToString(" ") { "%.4f".format(it) }}")
+            }
             for (mode in listOf(FacePrivacy.EYE_BAR, FacePrivacy.EYE_BLUR)) {
                 val out = Renderer.render(bitmap.toImage(), EditSettings(facePrivacy = mode), analysis).toBitmap()
                 save(out, "eyes-${name.substringAfter('/').substringBefore('.')}-${mode.name}")
