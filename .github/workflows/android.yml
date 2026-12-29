@@ -39,13 +39,13 @@ jobs:
           ./gradlew :app:assembleRelease \
             -PbuildNumber=${{ github.run_number }} \
             -PupdateRepo=${{ vars.PRISMO_UPDATE_REPO || github.repository }}
-          cp app/build/outputs/apk/release/app-release.apk "prismo-0.2.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "przm-0.2.${{ github.run_number }}.apk"
 
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
-          name: prismo-apk
-          path: prismo-*.apk
+          name: przm-apk
+          path: przm-*.apk
 
       # Every push to main becomes a release, which the in-app updater picks up.
       - name: Publish a release
@@ -54,9 +54,9 @@ jobs:
           GH_TOKEN: ${{ secrets.PRISMO_RELEASE_TOKEN || github.token }}
           RELEASE_REPO: ${{ vars.PRISMO_UPDATE_REPO || github.repository }}
         run: |
-          gh release create "v0.2.${{ github.run_number }}" "prismo-0.2.${{ github.run_number }}.apk" \
+          gh release create "v0.2.${{ github.run_number }}" "przm-0.2.${{ github.run_number }}.apk" \
             --repo "$RELEASE_REPO" \
-            --title "Prismo 0.2.${{ github.run_number }}" \
+            --title "przm 0.2.${{ github.run_number }}" \
             --notes "$(git log -1 --pretty=%s)"
 
       - name: Explain why no release was published
@@ -103,9 +103,9 @@ jobs:
           disable-animations: true
           script: |
             adb logcat -c
-            ./gradlew :app:connectedDebugAndroidTest || (adb logcat -d -s PrismoDetect:I AndroidRuntime:E; adb pull /sdcard/Pictures/PrismoTest screenshots; exit 1)
-            adb logcat -d -s PrismoDetect:I
-            adb pull /sdcard/Pictures/PrismoTest screenshots
+            ./gradlew :app:connectedDebugAndroidTest || (adb logcat -d -s PrzmDetect:I AndroidRuntime:E; adb pull /sdcard/Pictures/PrzmTest screenshots; exit 1)
+            adb logcat -d -s PrzmDetect:I
+            adb pull /sdcard/Pictures/PrzmTest screenshots
 
       - name: Upload screenshots
         if: always()

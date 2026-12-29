@@ -266,7 +266,7 @@ private fun TopBar(
         IconButton(onClick = onOpen) { Icon(EditorIcons.Photo, contentDescription = "Open a photo") }
         if (!hasPhoto) {
             Text(
-                "Prismo",
+                "przm",
                 fontWeight = FontWeight.Bold,
                 fontSize = 22.sp,
                 color = MaterialTheme.colorScheme.primary,
@@ -312,7 +312,7 @@ private fun BatchBanner(progress: BatchProgress, onCancel: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Saving photo ${minOf(progress.done + 1, progress.total)} of ${progress.total}. Keep Prismo open.",
+                "Saving photo ${minOf(progress.done + 1, progress.total)} of ${progress.total}. Keep przm open.",
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
             )

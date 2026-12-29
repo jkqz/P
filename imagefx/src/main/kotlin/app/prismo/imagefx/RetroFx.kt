@@ -293,7 +293,7 @@ object RetroFx {
         val s = max(1, (band * 0.075f).roundToInt())
         val marks = FloatArray(w * h)
         val textX = (band * 0.66f).roundToInt()
-        PixelFont.draw(marks, w, h, "PRISMO 400", textX, (h * 0.12f).toInt(), s, vertical = true)
+        PixelFont.draw(marks, w, h, "przm 400", textX, (h * 0.12f).toInt(), s, vertical = true)
         PixelFont.draw(marks, w, h, "24 > 24A", textX, (h * 0.62f).toInt(), s, vertical = true)
         PixelFont.draw(marks, w, h, "> 25", w - band + (band * 0.12f).roundToInt(), (h * 0.4f).toInt(), s, vertical = true)
         paint(out, marks, rgb(235, 140, 50), 0.9f)

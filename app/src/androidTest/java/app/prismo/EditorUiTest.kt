@@ -33,7 +33,7 @@ import org.junit.runner.RunWith
 
 /**
  * Walks through the editor the way a person would, on a real photo with a face,
- * and leaves a screenshot of each step in Pictures/PrismoTest for CI to collect.
+ * and leaves a screenshot of each step in Pictures/PrzmTest for CI to collect.
  */
 @RunWith(AndroidJUnit4::class)
 class EditorUiTest {
@@ -63,7 +63,7 @@ class EditorUiTest {
         Thread.sleep(1200)
         compose.waitForIdle()
         Thread.sleep(300)
-        saveImage(instrumentation.uiAutomation.takeScreenshot(), "%02d-%s.png".format(++shots, name), "PrismoTest")
+        saveImage(instrumentation.uiAutomation.takeScreenshot(), "%02d-%s.png".format(++shots, name), "PrzmTest")
     }
 
     private fun testPhoto(): Uri {
@@ -71,7 +71,7 @@ class EditorUiTest {
         val exists = runCatching { assets.open("messi5.jpg").close() }.isSuccess
         assumeTrue("test photo not downloaded", exists)
         val bitmap = assets.open("messi5.jpg").use { BitmapFactory.decodeStream(it)!! }
-        return saveImage(bitmap, "input.png", "PrismoInput")
+        return saveImage(bitmap, "input.png", "PrzmInput")
     }
 
     private fun settings() = viewModel.state.value.settings

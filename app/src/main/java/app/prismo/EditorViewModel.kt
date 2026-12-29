@@ -474,8 +474,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             val message = try {
                 val (result, edge) = exportWithRetry(uri, ready.settings, ready.analysis ?: Analysis(), options)
                 saved = result
-                if (edge == options.size.maxEdge) "Saved to Pictures/Prismo"
-                else "Saved to Pictures/Prismo at ${edge}px (not enough memory for full size)"
+                if (edge == options.size.maxEdge) "Saved to Pictures/przm"
+                else "Saved to Pictures/przm at ${edge}px (not enough memory for full size)"
             } catch (e: OutOfMemoryError) {
                 "Not enough memory to export this photo. Try a smaller size."
             } catch (e: CancellationException) {
@@ -523,7 +523,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } finally {
                 val message = buildString {
-                    append(if (saved == 1) "Saved 1 photo" else "Saved $saved photos").append(" to Pictures/Prismo.")
+                    append(if (saved == 1) "Saved 1 photo" else "Saved $saved photos").append(" to Pictures/przm.")
                     if (failed > 0) append(" $failed couldn't be saved.")
                     if (withoutFaces > 0) append(" No faces were found in $withoutFaces, so nothing was hidden there. Check before sharing.")
                 }
