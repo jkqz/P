@@ -1,7 +1,9 @@
 package app.prismo
 
+import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.provider.MediaStore
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -11,6 +13,7 @@ import app.prismo.imagefx.EditSettings
 import app.prismo.imagefx.FacePrivacy
 import app.prismo.imagefx.MaskRefine
 import app.prismo.imagefx.Renderer
+import app.prismo.PhotoIO.toBitmap
 import app.prismo.PhotoIO.toImage
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -20,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.abs
 
 /**
  * Runs the real face detection and person cutout on real photos.
@@ -84,7 +88,8 @@ class DetectionDeviceTest {
     @Test
     fun segmentationAndRefinementWorkEndToEnd() = runBlocking {
         val bitmap = photo("messi5.jpg")
-        val (faces, mask) = analyzer.analyze(bitmap)
+        val analysis = analyzer.analyze(bitmap)
+        val (faces, mask) = analysis
         log("messi5: ${faces.size} faces, mask ${mask?.let { "${it.width}x${it.height}" }}")
         assertTrue("no face found", faces.isNotEmpty())
         assertNotNull("no person found", mask)
@@ -97,6 +102,58 @@ class DetectionDeviceTest {
         val out = Renderer.render(image, settings, Analysis(faces, mask))
         log("messi5: privacy + background blur rendered in ${(System.nanoTime() - start) / 1_000_000} ms")
         assertEquals(image.width, out.width)
+    }
+
+    /** The eyes of Lena and Messi, marked by hand, have to lie under the band drawn over them. */
+    @Test
+    fun coversTheEyes() = runBlocking {
+        val marked = mapOf(
+            "messi5.jpg" to listOf(MESSI_EYES),
+            "lena.jpg" to listOf(LENA_EYES),
+        )
+        for ((name, people) in marked) {
+            val bitmap = photo(name)
+            val analysis = analyzer.analyze(bitmap)
+            assertEquals(analysis.faces.size, analysis.eyes.size)
+            log("$name: faces ${analysis.faces}, eyes ${analysis.eyes}")
+            for (eyes in people) for ((x, y) in eyes) {
+                val covered = analysis.eyes.any { band ->
+                    val p = band.pixels(bitmap.width, bitmap.height)
+                    val dx = x - p.cx
+                    val dy = y - p.cy
+                    abs(dx * p.ux + dy * p.uy) < p.halfLength * 0.9f && abs(dy * p.ux - dx * p.uy) < p.halfHeight * 0.75f
+                }
+                assertTrue("$name: eye at ($x, $y) is not covered", covered)
+            }
+        }
+        // Every sample photo with its bars, to look at.
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val names = listOf("lena.jpg", "messi5.jpg", "addams-family.png") +
+            assets.list("people")!!.filter { it.endsWith(".jpg") }.map { "people/$it" }
+        for (name in names) {
+            val bitmap = photo(name)
+            val analysis = analyzer.analyze(bitmap)
+            // Compact enough to redraw the covers from the log: face box, then the band's three points.
+            for ((face, e) in analysis.faces.zip(analysis.eyes)) {
+                val points = listOf(face.left, face.top, face.right, face.bottom, e.centerX, e.centerY, e.endX, e.endY, e.edgeX, e.edgeY)
+                log("band ${name.substringAfter('/')} ${points.joinToString(" ") { "%.4f".format(it) }}")
+            }
+            for (mode in listOf(FacePrivacy.EYE_BAR, FacePrivacy.EYE_BLUR)) {
+                val out = Renderer.render(bitmap.toImage(), EditSettings(facePrivacy = mode), analysis).toBitmap()
+                save(out, "eyes-${name.substringAfter('/').substringBefore('.')}-${mode.name}")
+            }
+        }
+    }
+
+    private fun save(bitmap: Bitmap, name: String) {
+        val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "$name.jpg")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/PrismoTest")
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+        resolver.openOutputStream(uri)!!.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
     }
 
     /**
@@ -169,5 +226,9 @@ class DetectionDeviceTest {
 
     companion object {
         const val TAG = "PrismoDetect"
+
+        /** Pupils in pixels, marked by hand. */
+        val MESSI_EYES = listOf(239f to 108f, 252f to 106f)
+        val LENA_EYES = listOf(265f to 266f, 329f to 267f)
     }
 }

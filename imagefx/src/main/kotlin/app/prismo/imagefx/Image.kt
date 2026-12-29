@@ -53,6 +53,10 @@ data class Analysis(
     val hiddenFaces: List<Box> = faces,
     /** Areas the user drew to be hidden, covered exactly as drawn. */
     val hiddenAreas: List<Box> = emptyList(),
+    /** Where the eyes of each face are, in the order of [faces]. */
+    val eyes: List<EyeBand> = faces.map { EyeBand.estimate(it) },
+    /** The eyes of [hiddenFaces]. */
+    val hiddenEyes: List<EyeBand> = eyes,
 )
 
 // ---- Packed-pixel helpers -------------------------------------------------

@@ -90,6 +90,7 @@ jobs:
           curl -fsSL --retry 5 --retry-all-errors -o app/src/androidTest/assets/class57.png $base/opencv_extra/4.x/testdata/cv/cascadeandhog/images/class57.png
           curl -fsSL --retry 5 --retry-all-errors -o app/src/androidTest/assets/addams-family.png $base/opencv_extra/4.x/testdata/cv/cascadeandhog/images/addams-family.png
           curl -fsSL --retry 5 --retry-all-errors -o app/src/androidTest/assets/messi5.jpg $base/opencv/4.x/samples/data/messi5.jpg
+          curl -fsSL --retry 5 --retry-all-errors -o app/src/androidTest/assets/lena.jpg $base/opencv/4.x/samples/data/lena.jpg
           # The COCO photos whose true outlines and faces are in the repo.
           cut -d' ' -f1 app/src/androidTest/assets/people/faces.txt | xargs -P 8 -I{} sh -c \
             'curl -fsSL --retry 5 --retry-all-errors -o app/src/androidTest/assets/people/{}.jpg https://s3.amazonaws.com/images.cocodataset.org/val2017/$(printf %012d {}).jpg'

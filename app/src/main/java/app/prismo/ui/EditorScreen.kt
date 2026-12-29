@@ -734,7 +734,10 @@ private fun PrivacyTab(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         ChipRow(FacePrivacy.entries, s.facePrivacy, { it.label }) { mode -> onChange { it.copy(facePrivacy = mode) } }
-        if (s.facePrivacy != FacePrivacy.OFF && s.facePrivacy != FacePrivacy.SOLID) {
+        if (s.facePrivacy.eyesOnly) {
+            LabeledSlider("Eye cover size", s.eyeSize) { v -> onChange { it.copy(eyeSize = v) } }
+        }
+        if (s.facePrivacy !in listOf(FacePrivacy.OFF, FacePrivacy.SOLID, FacePrivacy.EYE_BAR)) {
             LabeledSlider("Strength", s.faceStrength) { v -> onChange { it.copy(faceStrength = v) } }
         }
         ToolChip("Choose faces or draw areas", tool == BlurTool.FACES) { on -> onTool(if (on) BlurTool.FACES else BlurTool.NONE) }

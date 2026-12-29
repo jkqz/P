@@ -95,7 +95,12 @@ class EditorUiTest {
 
             // Faces: entering the tool hides them, a tap on the first one shows it again.
             compose.onNodeWithText("Blur").performClick()
-            compose.onNodeWithText("Square blur").performClick()
+            compose.onNodeWithText("Eye bar").performScrollTo().performClick()
+            screenshot("eye-bar")
+            compose.onNodeWithText("Eye blur").performScrollTo().performClick()
+            assertEquals(FacePrivacy.EYE_BLUR, settings().facePrivacy)
+            screenshot("eye-blur")
+            compose.onNodeWithText("Square blur").performScrollTo().performClick()
             compose.onNodeWithText("Choose faces or draw areas").performScrollTo().performClick()
             screenshot("faces-hidden")
             val face = viewModel.state.value.analysis!!.faces[0]

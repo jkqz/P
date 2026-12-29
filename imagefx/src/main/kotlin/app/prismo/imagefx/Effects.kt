@@ -2,6 +2,7 @@ package app.prismo.imagefx
 
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -17,8 +18,8 @@ object Effects {
     // ---- Privacy -----------------------------------------------------------
 
     /**
-     * Hides each face. [areas] are boxes the user drew; they are covered edge to edge,
-     * since whatever is inside was picked on purpose.
+     * Hides each face, or only its eyes: [eyes] says where they are. [areas] are boxes the
+     * user drew; they are covered edge to edge, since whatever is inside was picked on purpose.
      */
     fun facePrivacy(
         src: Image,
@@ -26,8 +27,10 @@ object Effects {
         mode: FacePrivacy,
         strength: Float,
         areas: List<Box> = emptyList(),
+        eyes: List<EyeBand> = faces.map { EyeBand.estimate(it) },
+        eyeSize: Float = 0.5f,
     ): Image {
-        if (mode == FacePrivacy.OFF || (faces.isEmpty() && areas.isEmpty())) return src
+        if (mode == FacePrivacy.OFF || (faces.isEmpty() && areas.isEmpty() && eyes.isEmpty())) return src
         val out = src.copy()
         for (area in areas) {
             val left = clampInt((area.left * src.width).toInt(), 0, src.width - 1)
@@ -35,12 +38,18 @@ object Effects {
             val w = clampInt(ceil(area.right * src.width).toInt(), left + 1, src.width) - left
             val h = clampInt(ceil(area.bottom * src.height).toInt(), top + 1, src.height) - top
             when (mode) {
-                FacePrivacy.PIXELATE -> pixelateRegion(out, left, top, w, h, strength)
+                FacePrivacy.PIXELATE -> pixelate(out, left, top, w, h, strength, round = false)
                 // A round blur would leave the corners of the drawn box readable.
-                FacePrivacy.BLUR, FacePrivacy.BLOCK -> blurBlock(out, left, top, w, h, strength)
-                FacePrivacy.SOLID -> fillBlock(out, left, top, w, h)
+                FacePrivacy.BLUR, FacePrivacy.BLOCK, FacePrivacy.EYE_BLUR -> blurBlock(out, left, top, w, h, strength)
+                FacePrivacy.SOLID, FacePrivacy.EYE_BAR -> fillBlock(out, left, top, w, h)
                 FacePrivacy.OFF -> Unit
             }
+        }
+        if (mode.eyesOnly) {
+            for (band in eyes) {
+                if (mode == FacePrivacy.EYE_BAR) barOverEyes(out, band, eyeSize) else blurEyes(out, band, strength, eyeSize)
+            }
+            return out
         }
         for (face in faces) {
             // Detector boxes stop at the brow and chin; grow it to cover hair line and jaw.
@@ -57,30 +66,50 @@ object Effects {
             val w = right - left
             val h = bottom - top
             when (mode) {
-                FacePrivacy.PIXELATE -> pixelateRegion(out, left, top, w, h, strength)
+                FacePrivacy.PIXELATE -> pixelate(out, left, top, w, h, strength, round = true)
                 FacePrivacy.BLUR -> blurEllipse(out, left, top, w, h, strength)
                 FacePrivacy.BLOCK -> blurBlock(out, left, top, w, h, strength)
                 FacePrivacy.SOLID -> fillBlock(out, left, top, w, h)
-                FacePrivacy.OFF -> Unit
+                else -> Unit
             }
         }
         return out
     }
 
-    private fun pixelateRegion(img: Image, left: Int, top: Int, w: Int, h: Int, strength: Float) {
-        // Strength 0 → blocks of 1/14 face width, strength 1 → 1/4 face width.
-        val block = max(2, (w / (14f - 10f * strength)).roundToInt())
-        val region = Ops.crop(img, left, top, w, h)
-        val small = Ops.downsample(region, block)
-        // Nearest-neighbour upscale for the mosaic, then soften the block edges slightly.
-        val mosaic = Image(w, h, IntArray(w * h) { i ->
-            val x = i % w
-            val y = i / w
-            small[min(x / block, small.width - 1), min(y / block, small.height - 1)]
-        })
-        val soft = Ops.blur(mosaic, block * 0.5f)
-        for (y in 0 until h) {
-            System.arraycopy(soft.pixels, y * w, img.pixels, (top + y) * img.width + left, w)
+    /**
+     * A mosaic of clean, equal squares. With [round] it takes the oval shape of a head
+     * instead of filling the whole rectangle.
+     */
+    private fun pixelate(img: Image, left: Int, top: Int, w: Int, h: Int, strength: Float, round: Boolean) {
+        // Strength 0: 10 squares across, strength 1: 4 squares.
+        val columns = 10f - 6f * strength
+        val cell = max(2f, w / columns)
+        // Centre the grid, so both sides end alike.
+        val nx = max(1, ceil(w / cell - 0.01f).toInt())
+        val ny = max(1, ceil(h / cell - 0.01f).toInt())
+        val x0 = left + (w - nx * cell) / 2f
+        val y0 = top + (h - ny * cell) / 2f
+        for (j in 0 until ny) for (i in 0 until nx) {
+            val xa = clampInt((x0 + i * cell).roundToInt(), left, left + w)
+            val xb = clampInt((x0 + (i + 1) * cell).roundToInt(), left, left + w)
+            val ya = clampInt((y0 + j * cell).roundToInt(), top, top + h)
+            val yb = clampInt((y0 + (j + 1) * cell).roundToInt(), top, top + h)
+            if (xb <= xa || yb <= ya) continue
+            if (round) {
+                val dx = (i + 0.5f - nx / 2f) / (nx / 2f)
+                val dy = (j + 0.5f - ny / 2f) / (ny / 2f)
+                if (dx * dx + dy * dy > 1.05f) continue
+            }
+            var r = 0L
+            var g = 0L
+            var b = 0L
+            for (y in ya until yb) for (x in xa until xb) {
+                val p = img.pixels[y * img.width + x]
+                r += red(p); g += green(p); b += blue(p)
+            }
+            val n = (xb - xa).toLong() * (yb - ya)
+            val color = rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
+            for (y in ya until yb) img.pixels.fill(color, y * img.width + xa, y * img.width + xb)
         }
     }
 
@@ -99,13 +128,14 @@ object Effects {
 
     private fun blurEllipse(img: Image, left: Int, top: Int, w: Int, h: Int, strength: Float) {
         // Blur a margin around the face too, so the blur has real pixels at its edge.
-        val margin = (max(w, h) * 0.25f).toInt()
+        val margin = (max(w, h) * 0.3f).toInt()
         val l = max(0, left - margin)
         val t = max(0, top - margin)
         val r = min(img.width, left + w + margin)
         val b = min(img.height, top + h + margin)
         val region = Ops.crop(img, l, t, r - l, b - t)
-        val blurred = Ops.blur(region, w * (0.12f + 0.3f * strength))
+        // Even the weakest setting has to make the face unrecognisable.
+        val blurred = Ops.blur(region, w * (0.2f + 0.3f * strength))
         val cx = left + w / 2f
         val cy = top + h / 2f
         val rx = w / 2f
@@ -115,10 +145,63 @@ object Effects {
                 val dx = (x - cx) / rx
                 val dy = (y - cy) / ry
                 val d = sqrt(dx * dx + dy * dy)
-                val weight = 1f - smoothstep(0.85f, 1.15f, d)
+                // Full blur over the face, then a long fade, so no outline shows around it.
+                val weight = 1f - smoothstep(0.85f, 1.3f, d)
                 if (weight <= 0f) continue
                 val i = y * img.width + x
                 img.pixels[i] = mixPixel(img.pixels[i], blurred[x - l, y - t], weight)
+            }
+        }
+    }
+
+    /** The classic black bar, tilted along with the head. */
+    private fun barOverEyes(img: Image, band: EyeBand, size: Float) = overBand(img, band, size, fade = 0f) { _, _, i, inside ->
+        img.pixels[i] = mixPixel(img.pixels[i], rgb(0, 0, 0), inside)
+    }
+
+    /** A soft-edged blur over both eyes that leaves the rest of the face alone. */
+    private fun blurEyes(img: Image, band: EyeBand, strength: Float, size: Float) {
+        val area = band.pixels(img.width, img.height, size)
+        val radius = area.halfHeight * (0.9f + 1.1f * strength)
+        val reach = area.halfLength + area.halfHeight + radius
+        val l = clampInt(floor(area.cx - reach).toInt(), 0, img.width - 1)
+        val t = clampInt(floor(area.cy - reach).toInt(), 0, img.height - 1)
+        val r = clampInt(ceil(area.cx + reach).toInt(), l + 1, img.width)
+        val b = clampInt(ceil(area.cy + reach).toInt(), t + 1, img.height)
+        val blurred = Ops.blur(Ops.crop(img, l, t, r - l, b - t), radius)
+        overBand(img, band, size, fade = 0.45f) { x, y, i, inside ->
+            img.pixels[i] = mixPixel(img.pixels[i], blurred[x - l, y - t], inside)
+        }
+    }
+
+    /**
+     * Calls [paint] for each pixel on or near the band with how far it counts as inside, 0..1.
+     * With a [fade] (in half heights) the corners are round and the edge fades out past the band.
+     */
+    private inline fun overBand(
+        img: Image,
+        band: EyeBand,
+        size: Float,
+        fade: Float,
+        paint: (x: Int, y: Int, i: Int, inside: Float) -> Unit,
+    ) {
+        val a = band.pixels(img.width, img.height, size)
+        val corner = if (fade > 0f) a.halfHeight else 0f
+        val soft = max(1f, a.halfHeight * fade)
+        val reachX = abs(a.ux) * a.halfLength + abs(a.uy) * a.halfHeight + soft + 1
+        val reachY = abs(a.uy) * a.halfLength + abs(a.ux) * a.halfHeight + soft + 1
+        for (y in max(0, floor(a.cy - reachY).toInt())..min(img.height - 1, ceil(a.cy + reachY).toInt())) {
+            for (x in max(0, floor(a.cx - reachX).toInt())..min(img.width - 1, ceil(a.cx + reachX).toInt())) {
+                val dx = x + 0.5f - a.cx
+                val dy = y + 0.5f - a.cy
+                // Distance to a rounded rectangle, negative inside.
+                val qx = abs(dx * a.ux + dy * a.uy) - (a.halfLength - corner)
+                val qy = abs(dy * a.ux - dx * a.uy) - (a.halfHeight - corner)
+                val ox = max(qx, 0f)
+                val oy = max(qy, 0f)
+                val d = sqrt(ox * ox + oy * oy) + min(max(qx, qy), 0f) - corner
+                val inside = if (fade > 0f) 1f - smoothstep(0f, soft, d) else clamp01(0.5f - d)
+                if (inside > 0f) paint(x, y, y * img.width + x, inside)
             }
         }
     }
@@ -139,55 +222,24 @@ object Effects {
         faces: List<Box> = emptyList(),
     ): Image {
         if (amount <= 0f) return src
-        val blur: (Image) -> Image = when (mode) {
-            BlurMode.LENS -> { img -> Ops.blur(img, amount * src.longEdge * 0.035f) }
-            BlurMode.MOTION -> { img -> MotionFx.motionBlur(img, amount * src.longEdge * 0.12f, angle) }
+        val blur: (FloatArray?) -> Image = when (mode) {
+            BlurMode.LENS -> { weight -> LensFx.disc(src, amount * src.longEdge * 0.035f, weight) }
+            BlurMode.MOTION -> { weight -> LensFx.motion(src, amount * src.longEdge * 0.12f, angle, weight) }
             BlurMode.ZOOM -> {
                 val (cx, cy) = subjectCenter(personMask, faces)
-                val zoom: (Image) -> Image = { img -> MotionFx.zoomBlur(img, amount * 0.22f, cx, cy) }
+                val zoom: (FloatArray?) -> Image = { weight -> LensFx.zoom(src, amount * 0.22f, cx, cy, weight) }
                 zoom
             }
         }
-        if (personMask == null) return blur(src)
+        if (personMask == null) return blur(null)
         // Person weight per pixel, with the outline snapped to hair and other fine edges.
         val m = MaskRefine.refine(src, personMask)
-        // Anything that might be the person stays out of the blur, or their colour would glow around them.
-        val maybePerson = MaskRefine.resample(personMask, src.width, src.height)
-        for (i in maybePerson.indices) maybePerson[i] = max(m[i], smoothstep(0.05f, 0.4f, maybePerson[i]))
-        val blurred = blurBehind(src, maybePerson, blur)
+        // A plain blur would smear the person's colours outward and leave a halo around them once
+        // they are pasted back sharp. So only pixels that are surely background go into the blur.
+        val background = MaskRefine.resample(personMask, src.width, src.height)
+        for (i in background.indices) background[i] = 1f - max(m[i], smoothstep(0.05f, 0.4f, background[i]))
+        val blurred = blur(background)
         val out = Parallel.pixels(src.width, src.height) { i -> mixPixel(blurred.pixels[i], src.pixels[i], m[i]) }
-        return Image(src.width, src.height, out)
-    }
-
-    /**
-     * Blurs only the background. A plain blur smears the person's colours outward,
-     * which leaves a glowing halo around them once they are pasted back sharp;
-     * here each blurred pixel averages background pixels only (a normalized,
-     * mask-weighted blur), so the area right behind the person stays background-coloured.
-     */
-    internal fun blurBehind(src: Image, personWeight: FloatArray, blur: (Image) -> Image): Image {
-        // Background-weighted colours and the weights themselves, blurred the same way.
-        val weighted = Parallel.pixels(src.width, src.height) { i ->
-            val k = 1f - personWeight[i]
-            val p = src.pixels[i]
-            rgb((red(p) * k).roundToInt(), (green(p) * k).roundToInt(), (blue(p) * k).roundToInt())
-        }
-        val weights = Parallel.pixels(src.width, src.height) { i ->
-            val v = ((1f - personWeight[i]) * 255f).roundToInt()
-            rgb(v, v, v)
-        }
-        val bc = blur(Image(src.width, src.height, weighted))
-        val bw = blur(Image(src.width, src.height, weights))
-        val out = Parallel.pixels(src.width, src.height) { i ->
-            val wsum = green(bw.pixels[i])
-            if (wsum < 3) {
-                // Deep inside the person: no background nearby, and the person covers this pixel anyway.
-                src.pixels[i]
-            } else {
-                val c = bc.pixels[i]
-                rgb(red(c) * 255 / wsum, green(c) * 255 / wsum, blue(c) * 255 / wsum)
-            }
-        }
         return Image(src.width, src.height, out)
     }
 

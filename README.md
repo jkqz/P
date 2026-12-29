@@ -32,10 +32,11 @@ a colour-pop edit.
 **Blur**
 
 - Hide faces: every detected face gets a round blur, a mosaic, a square blur or
-  a black box (ML Kit face
-  detection, plus the outline model for faces that are turned or partly covered). Tap a face to leave it visible, or drag
+  a black box, or only the eyes are covered with a black bar or a soft blur that
+  follows the tilt of the head (ML Kit face detection and eye positions, plus the outline model for faces that are turned or partly covered). Tap a face to leave it visible, or drag
   a box over anything else to hide it too, such as a number plate.
-- Background blur in three styles: lens (round, like portrait mode), motion
+- Background blur in three styles: lens (round, like portrait mode, with lights
+  that open into bright discs), motion
   (directional streaks at any angle) and zoom (a burst toward the subject).
   The person stays sharp (EfficientDet-Lite2 finds each person, MediaPipe's selfie model outlines them one by one); with no person found,
   the whole photo is blurred.

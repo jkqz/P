@@ -79,7 +79,7 @@ data class Preset(val name: String, val settings: EditSettings) {
 
     companion object {
         /** Settings that belong to one photo rather than to a style. */
-        val PHOTO_SPECIFIC = setOf("facePrivacy", "faceStrength", "flareX", "flareY")
+        val PHOTO_SPECIFIC = setOf("facePrivacy", "faceStrength", "eyeSize", "flareX", "flareY")
     }
 }
 

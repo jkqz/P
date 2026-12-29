@@ -11,8 +11,10 @@ object Renderer {
 
     fun stages(s: EditSettings, analysis: Analysis, text: TextRasterizer? = null): List<Stage> = listOf(
         // Hide faces first, so no later effect can bring detail back.
-        Stage("facePrivacy", listOf(s.facePrivacy, s.faceStrength, analysis.hiddenFaces, analysis.hiddenAreas)) {
-            Effects.facePrivacy(it, analysis.hiddenFaces, s.facePrivacy, s.faceStrength, analysis.hiddenAreas)
+        Stage("facePrivacy", listOf(s.facePrivacy, s.faceStrength, s.eyeSize, analysis.hiddenFaces, analysis.hiddenEyes, analysis.hiddenAreas)) {
+            Effects.facePrivacy(
+                it, analysis.hiddenFaces, s.facePrivacy, s.faceStrength, analysis.hiddenAreas, analysis.hiddenEyes, s.eyeSize,
+            )
         },
         Stage("backgroundBlur", listOf(s.backgroundBlur, s.blurMode, s.blurAngle, analysis)) {
             Effects.backgroundBlur(it, s.backgroundBlur, analysis.personMask, s.blurMode, s.blurAngle, analysis.faces)
