@@ -104,6 +104,8 @@ signed with a debug key, which is fine for sideloading but not for the Play Stor
 Every push to `main` publishes a GitHub release (`v0.2.<build>`) with a signed
 APK. When the app starts it checks the latest release; if it is newer, a banner
 offers **Update**, which downloads the APK and hands it to Android's installer.
+The banner shows a progress bar with the percentage and megabytes downloaded, and
+says so when the connection stalls or Android is still waiting for you to confirm.
 The first time, Android asks you to allow Prismo to install apps.
 
 Setup, once:

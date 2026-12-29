@@ -102,7 +102,6 @@ import app.prismo.imagefx.FlareStyle
 import app.prismo.imagefx.FrameStyle
 import app.prismo.imagefx.Look
 import app.prismo.imagefx.Preset
-import app.prismo.update.UpdateState
 import app.prismo.update.UpdateViewModel
 
 @Composable
@@ -167,7 +166,12 @@ fun EditorScreen(viewModel: EditorViewModel, updates: UpdateViewModel) {
                 onReset = viewModel::reset,
                 onExport = { exportOpen = true },
             )
-            UpdateBanner(updateState, onUpdate = updates::update, onDismiss = updates::dismiss)
+            UpdateBanner(
+                updateState,
+                onUpdate = updates::update,
+                onDismiss = updates::dismiss,
+                onShowPrompt = updates::showPrompt,
+            )
             state.batch?.let { BatchBanner(it, onCancel = viewModel::cancelBatch) }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 when {
@@ -293,44 +297,6 @@ private fun TopBar(
                     Text("Export", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun UpdateBanner(state: UpdateState, onUpdate: () -> Unit, onDismiss: () -> Unit) {
-    if (state is UpdateState.None) return
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                when (state) {
-                    is UpdateState.Available -> "Prismo ${state.info.versionName} is available"
-                    is UpdateState.Downloading -> "Downloading ${state.info.versionName}…"
-                    is UpdateState.NeedsPermission -> "Allow Prismo to install apps, then tap Update"
-                    is UpdateState.Installing -> "Installing ${state.info.versionName}…"
-                    is UpdateState.Failed -> "Update failed: ${state.reason}"
-                    UpdateState.None -> ""
-                },
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            when (state) {
-                is UpdateState.Available, is UpdateState.NeedsPermission, is UpdateState.Failed -> {
-                    TextButton(onClick = onDismiss) { Text("Later") }
-                    Button(onClick = onUpdate) { Text(if (state is UpdateState.Failed) "Retry" else "Update") }
-                }
-                else -> Unit
-            }
-        }
-        if (state is UpdateState.Downloading) {
-            Spacer(Modifier.height(6.dp))
-            LinearProgressIndicator(progress = { state.progress }, modifier = Modifier.fillMaxWidth())
         }
     }
 }
