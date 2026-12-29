@@ -51,14 +51,16 @@ class Updater(private val context: Context) {
         )
     }
 
-    /** Downloads the APK, reporting progress from 0 to 1. */
-    suspend fun download(info: UpdateInfo, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
+    /** Downloads the APK, reporting the bytes so far and the full size (0 if the server gives none). */
+    suspend fun download(info: UpdateInfo, onProgress: (Long, Long) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, "prismo-${info.versionName}.apk")
         val connection = open(info.apkUrl)
         try {
-            val total = connection.contentLengthLong
+            // Without this Android may ask for gzip, and then the size is unknown.
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            val total = connection.contentLengthLong.coerceAtLeast(0)
             connection.inputStream.use { input ->
                 file.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
@@ -69,7 +71,7 @@ class Updater(private val context: Context) {
                         if (n < 0) break
                         output.write(buffer, 0, n)
                         done += n
-                        if (total > 0) onProgress(done.toFloat() / total)
+                        onProgress(done, total)
                     }
                 }
             }
@@ -87,8 +89,11 @@ class Updater(private val context: Context) {
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    /** Streams the APK into a PackageInstaller session; Android then shows its own confirm dialog. */
-    suspend fun install(apk: File) = withContext(Dispatchers.IO) {
+    /**
+     * Streams the APK into a PackageInstaller session, reporting progress from 0 to 1.
+     * Android then answers through [InstallResultReceiver], first to ask for confirmation.
+     */
+    suspend fun install(apk: File, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
@@ -96,7 +101,17 @@ class Updater(private val context: Context) {
         val sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->
             session.openWrite("prismo.apk", 0, apk.length()).use { out ->
-                apk.inputStream().use { it.copyTo(out) }
+                apk.inputStream().use { input ->
+                    val buffer = ByteArray(256 * 1024)
+                    var done = 0L
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        done += n
+                        onProgress(done.toFloat() / apk.length())
+                    }
+                }
                 session.fsync(out)
             }
             val callback = PendingIntent.getBroadcast(
