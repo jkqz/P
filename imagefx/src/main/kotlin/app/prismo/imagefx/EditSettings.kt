@@ -1,12 +1,14 @@
 package app.prismo.imagefx
 
 /** How detected faces are hidden. */
-enum class FacePrivacy(val label: String) {
+enum class FacePrivacy(val label: String, val eyesOnly: Boolean = false) {
     OFF("Off"),
     BLUR("Blur"),
     PIXELATE("Pixelate"),
     BLOCK("Square blur"),
     SOLID("Black box"),
+    EYE_BAR("Eye bar", eyesOnly = true),
+    EYE_BLUR("Eye blur", eyesOnly = true),
 }
 
 /** The kind of blur used for the background. */
@@ -33,6 +35,8 @@ data class EditSettings(
     // Privacy & blur
     val facePrivacy: FacePrivacy = FacePrivacy.OFF,
     val faceStrength: Float = 0.7f,
+    /** How much around the eyes the eye bar and eye blur cover. */
+    val eyeSize: Float = 0.5f,
     val backgroundBlur: Float = 0f,
     val blurMode: BlurMode = BlurMode.LENS,
     /** Direction of motion blur, 0..1 mapped to 0..180 degrees. */
@@ -126,6 +130,7 @@ data class EditSettings(
     fun corrected(analysis: Analysis, width: Int, height: Int): Analysis = analysis.copy(
         personMask = MaskBrush.apply(analysis.personMask, maskStrokes, width, height),
         hiddenFaces = analysis.faces.filterIndexed { i, _ -> i !in visibleFaces },
+        hiddenEyes = analysis.eyes.filterIndexed { i, _ -> i !in visibleFaces },
         hiddenAreas = hiddenAreas,
     )
 
@@ -139,6 +144,7 @@ data class EditSettings(
             look = look,
             facePrivacy = facePrivacy,
             faceStrength = faceStrength,
+            eyeSize = eyeSize,
             backgroundBlur = backgroundBlur,
             blurMode = blurMode,
             blurAngle = blurAngle,

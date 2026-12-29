@@ -48,7 +48,9 @@ object CreativeFx {
         }
         val rnd = Random(seed)
         candidates.shuffle(rnd)
-        candidates.sortByDescending { lum[it] + rnd.nextFloat() * 0.08f }
+        // Drawn once per candidate: a sort whose keys change while it runs can crash.
+        val rank = candidates.associateWith { lum[it] + rnd.nextFloat() * 0.08f }
+        candidates.sortByDescending { rank.getValue(it) }
         val layer = LightLayer.fit(src, 1400)
         val d = layer.longEdge.toFloat()
         val maxStars = (4 + 20 * amount).toInt()

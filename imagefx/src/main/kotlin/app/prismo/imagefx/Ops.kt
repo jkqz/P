@@ -113,6 +113,8 @@ object Ops {
 
     private fun boxBlurH(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int) {
         val div = 2 * r + 1
+        // Rounding down on every pass would darken the picture.
+        val half = r
         val last = w - 1
         Parallel.rows(w, h) { ya, yb -> for (y in ya until yb) {
             val row = y * w
@@ -124,7 +126,7 @@ object Ops {
                 sr += red(c); sg += green(c); sb += blue(c)
             }
             for (x in 0 until w) {
-                dst[row + x] = (0xFF shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                dst[row + x] = (0xFF shl 24) or (((sr + half) / div) shl 16) or (((sg + half) / div) shl 8) or ((sb + half) / div)
                 val out = src[row + max(x - r, 0)]
                 val inn = src[row + min(x + r + 1, last)]
                 sr += red(inn) - red(out)
@@ -140,6 +142,8 @@ object Ops {
      */
     private fun boxBlurV(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int) {
         val div = 2 * r + 1
+        // Rounding down on every pass would darken the picture.
+        val half = r
         val last = h - 1
         Parallel.ranges(w, h) { x0, x1 ->
             val n = x1 - x0
@@ -158,7 +162,8 @@ object Ops {
                 val outRow = max(y - r, 0) * w + x0
                 val inRow = min(y + r + 1, last) * w + x0
                 for (k in 0 until n) {
-                    dst[row + k] = (0xFF shl 24) or ((sr[k] / div) shl 16) or ((sg[k] / div) shl 8) or (sb[k] / div)
+                    dst[row + k] = (0xFF shl 24) or (((sr[k] + half) / div) shl 16) or (((sg[k] + half) / div) shl 8) or
+                        ((sb[k] + half) / div)
                     val out = src[outRow + k]
                     val inn = src[inRow + k]
                     sr[k] += red(inn) - red(out)

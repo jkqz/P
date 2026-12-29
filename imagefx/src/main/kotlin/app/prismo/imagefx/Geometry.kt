@@ -194,12 +194,22 @@ object GeometryOps {
         val toSource = g.outputToSource(srcWidth, srcHeight)
         val toOutput = toSource.inverse()
         fun move(boxes: List<Box>) = boxes.mapNotNull { mapBox(it, toOutput, srcWidth, srcHeight, ow, oh) }
+        // Bands just outside the frame may still reach into it, so all are kept.
+        fun moveEyes(eyes: List<EyeBand>) = eyes.map { band ->
+            band.map { x, y ->
+                val px = x * srcWidth
+                val py = y * srcHeight
+                toOutput.mapX(px, py) / ow to toOutput.mapY(px, py) / oh
+            }
+        }
         val mask = analysis.personMask?.let { transformMask(it, toSource, srcWidth, srcHeight, ow, oh) }
         return Analysis(
             faces = move(analysis.faces),
             personMask = mask,
             hiddenFaces = move(analysis.hiddenFaces),
             hiddenAreas = move(analysis.hiddenAreas),
+            eyes = moveEyes(analysis.eyes),
+            hiddenEyes = moveEyes(analysis.hiddenEyes),
         )
     }
 

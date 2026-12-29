@@ -140,8 +140,8 @@ class EffectsTest {
     fun motionBlurOnlySmearsAlongItsDirection() {
         // Vertical stripes: a horizontal blur averages them, a vertical blur leaves them.
         val stripes = Image(64, 64, IntArray(64 * 64) { i -> if ((i % 64) / 4 % 2 == 0) rgb(255, 255, 255) else rgb(0, 0, 0) })
-        val horizontal = MotionFx.motionBlur(stripes, 16f, 0f)
-        val vertical = MotionFx.motionBlur(stripes, 16f, 0.5f)
+        val horizontal = LensFx.motion(stripes, 16f, 0f)
+        val vertical = LensFx.motion(stripes, 16f, 0.5f)
         assertTrue(meanAbsDiff(stripes, horizontal, 8, 8, 56, 56) > 100)
         assertTrue(meanAbsDiff(stripes, vertical, 8, 8, 56, 56) < 5)
     }
@@ -149,7 +149,7 @@ class EffectsTest {
     @Test
     fun zoomBlurLeavesTheCentreAlone() {
         val img = testCard()
-        val out = MotionFx.zoomBlur(img, 0.3f, 0.5f, 0.5f)
+        val out = LensFx.zoom(img, 0.3f, 0.5f, 0.5f)
         assertTrue(meanAbsDiff(img, out, 31, 23, 33, 25) < meanAbsDiff(img, out, 0, 0, 10, 10))
     }
 
