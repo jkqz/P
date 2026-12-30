@@ -58,7 +58,8 @@ leaks; holographic rainbow sheen; sparkles (star glints on highlights plus
 glitter); bokeh orbs that keep clear of the person; mirrored double exposure.
 
 **Effects**: film grain, dust & scratches, chromatic aberration, prism split,
-glitch, vignette, scanlines, cinema bars, rain on glass (fogged window with
+glitch, datamosh (the photo melts, drifts or bursts apart), pixel sort (bright
+areas smear into streaks), vignette, scanlines, cinema bars, rain on glass (fogged window with
 refracting droplets), VHS tape. Date stamps print the day the photo was taken
 (camcorder text, glowing orange film digits or a security camera clock). Face
 tracking draws a thin box with a made-up ID number around every detected face.
