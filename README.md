@@ -34,9 +34,11 @@ that suits it best. Tap again for the next best one. It keeps your crop, hidden
 faces and text, every slider stays adjustable, and it is one undo step. New looks
 join in by themselves; one line in `SmartEdit.kt` says which photos they suit.
 
-**Duotone**: map the photo onto two colours (Mono, Neon, Acid, Inferno, Ice,
-Blood). Turn on *Background only* to keep the person in natural colour, for
-a colour-pop edit.
+**Duotone**: print the photo in two colours, one for the shadows and one for the
+highlights: Neon (blue and pink), Acid (purple and lime), Inferno (magenta and
+yellow), Ice (blue and mint), Blood (red and cream) or Mono (black and white). The
+split follows the photo, so dark and bright photos both show both colours. Turn on
+*Background only* to keep the person in natural colour, for a colour-pop edit.
 
 **Blur**
 

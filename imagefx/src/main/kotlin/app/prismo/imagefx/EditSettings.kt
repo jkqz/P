@@ -103,7 +103,8 @@ data class EditSettings(
     val redrawSize: Float = 0.25f,
     // Colour
     val duotone: Duotone = Duotone.OFF,
-    val duotoneAmount: Float = 0.85f,
+    /** Below 1 the photo's own colours show through, so full strength is the default. */
+    val duotoneAmount: Float = 1f,
     /** Keep the detected person in natural colour and only tone the background. */
     val duotoneBackgroundOnly: Boolean = false,
     // Dreamy
