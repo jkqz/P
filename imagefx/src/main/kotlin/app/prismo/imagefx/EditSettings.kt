@@ -73,6 +73,12 @@ data class EditSettings(
     val chromatic: Float = 0f,
     val prism: Float = 0f,
     val glitch: Float = 0f,
+    val datamosh: Float = 0f,
+    val moshStyle: MoshStyle = MoshStyle.MELT,
+    val pixelSort: Float = 0f,
+    val sortDirection: SortDirection = SortDirection.DOWN,
+    /** Datamosh and pixel sort leave the detected person alone. */
+    val streaksBackgroundOnly: Boolean = false,
     val grain: Float = 0f,
     val dust: Float = 0f,
     val vignette: Float = 0f,

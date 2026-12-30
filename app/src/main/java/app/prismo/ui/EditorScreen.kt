@@ -101,7 +101,9 @@ import app.prismo.imagefx.FacePrivacy
 import app.prismo.imagefx.FlareStyle
 import app.prismo.imagefx.FrameStyle
 import app.prismo.imagefx.Look
+import app.prismo.imagefx.MoshStyle
 import app.prismo.imagefx.Preset
+import app.prismo.imagefx.SortDirection
 import app.prismo.update.UpdateViewModel
 
 @Composable
@@ -525,7 +527,7 @@ private fun ControlPanel(
                 PanelTab.ADJUST -> AdjustTab(state.settings, onChange)
                 PanelTab.PRIVACY -> blurTools()
                 PanelTab.LIGHT -> LightTab(state.settings, onChange)
-                PanelTab.EFFECTS -> EffectsTab(state.settings, onChange)
+                PanelTab.EFFECTS -> EffectsTab(state.settings, state.analysis?.personMask != null, onChange)
                 PanelTab.TEXT -> TextTab(state, viewModel)
             }
         }
@@ -784,12 +786,13 @@ private fun PrivacyTab(
 }
 
 @Composable
-private fun EffectsTab(s: EditSettings, onChange: ((EditSettings) -> EditSettings) -> Unit) {
+private fun EffectsTab(s: EditSettings, hasPerson: Boolean, onChange: ((EditSettings) -> EditSettings) -> Unit) {
     LabeledSlider("Film grain", s.grain) { v -> onChange { it.copy(grain = v) } }
     LabeledSlider("Dust & scratches", s.dust) { v -> onChange { it.copy(dust = v) } }
     LabeledSlider("Chromatic aberration", s.chromatic) { v -> onChange { it.copy(chromatic = v) } }
     LabeledSlider("Prism split", s.prism) { v -> onChange { it.copy(prism = v) } }
     LabeledSlider("Glitch", s.glitch) { v -> onChange { it.copy(glitch = v) } }
+    StreakControls(s, hasPerson, onChange)
     LabeledSlider("Vignette", s.vignette) { v -> onChange { it.copy(vignette = v) } }
     LabeledSlider("Scanlines", s.scanlines) { v -> onChange { it.copy(scanlines = v) } }
     LabeledSlider("Rain on glass", s.rain) { v -> onChange { it.copy(rain = v) } }
@@ -804,6 +807,28 @@ private fun EffectsTab(s: EditSettings, onChange: ((EditSettings) -> EditSetting
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text("Cinema bars", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Switch(checked = s.letterbox, onCheckedChange = { on -> onChange { it.copy(letterbox = on) } })
+    }
+}
+
+/** Datamosh and pixel sort. Their options show up once the effect is on. */
+@Composable
+private fun StreakControls(s: EditSettings, hasPerson: Boolean, onChange: ((EditSettings) -> EditSettings) -> Unit) {
+    LabeledSlider("Datamosh", s.datamosh) { v -> onChange { it.copy(datamosh = v) } }
+    if (s.datamosh > 0f) {
+        ChipRow(MoshStyle.entries, s.moshStyle, { it.label }) { style -> onChange { it.copy(moshStyle = style) } }
+    }
+    LabeledSlider("Pixel sort", s.pixelSort) { v -> onChange { it.copy(pixelSort = v) } }
+    if (s.pixelSort > 0f) {
+        ChipRow(SortDirection.entries, s.sortDirection, { it.label }) { d -> onChange { it.copy(sortDirection = d) } }
+    }
+    if (hasPerson && (s.datamosh > 0f || s.pixelSort > 0f)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("Keep the person clear", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Switch(
+                checked = s.streaksBackgroundOnly,
+                onCheckedChange = { on -> onChange { it.copy(streaksBackgroundOnly = on) } },
+            )
+        }
     }
 }
 
