@@ -537,6 +537,7 @@ private fun ControlPanel(
 private fun LooksTab(state: EditorUiState, viewModel: EditorViewModel) {
     var naming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Preset?>(null) }
+    SurpriseRow(state, viewModel::surprise)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
         items(Look.entries) { look ->
             LookTile(
@@ -635,6 +636,36 @@ private fun LooksTab(state: EditorUiState, viewModel: EditorViewModel) {
                 }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** The one-tap edit, with what it chose and why next to it. */
+@Composable
+private fun SurpriseRow(state: EditorUiState, onSurprise: () -> Unit) {
+    val picked = state.surprise?.takeIf { it.settings.look == state.settings.look && state.settings != state.settings.cleared() }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        Button(onClick = onSurprise, enabled = !state.surprising, contentPadding = PaddingValues(horizontal = 14.dp)) {
+            if (state.surprising) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(EditorIcons.Surprise, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text("Surprise me", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            when {
+                state.surprising -> "Looking at your photo…"
+                picked != null -> "${picked.name}: ${picked.reason}. Tap again for another."
+                else -> "Picks the edits that suit this photo"
+            },
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

@@ -23,6 +23,7 @@ import app.prismo.imagefx.MaskStroke
 import app.prismo.imagefx.Ops
 import app.prismo.imagefx.PhotoRenderer
 import app.prismo.imagefx.Preset
+import app.prismo.imagefx.SmartEdit
 import app.prismo.imagefx.TextLayer
 import app.prismo.imagefx.withLookIntensity
 import kotlinx.coroutines.CancellationException
@@ -75,6 +76,10 @@ data class EditorUiState(
     val cutout: Bitmap? = null,
     val brushing: Boolean = false,
     val batch: BatchProgress? = null,
+    /** Looking at the photo to pick edits for it. */
+    val surprising: Boolean = false,
+    /** The last edit Surprise picked, for telling what it is and why. */
+    val surprise: SmartEdit.Suggestion? = null,
     val message: String? = null,
     /** The last saved photo, offered for sharing with [message]. */
     val savedUri: Uri? = null,
@@ -215,6 +220,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun open(uri: Uri) {
         loadJob?.cancel()
+        surpriseJob?.cancel()
         sourceUri = uri
         // The look carries over; whatever was placed by hand would land somewhere random on this photo.
         val settings = _state.value.settings.forAnotherPhoto().copy(texts = emptyList())
@@ -234,6 +240,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 cropping = false,
                 selectedText = null,
                 cutout = null,
+                surprising = false,
+                surprise = null,
                 settings = settings,
                 canUndo = false,
                 canRedo = false,
@@ -302,6 +310,41 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Clears every effect. The crop stays, since it is usually wanted with any look. */
     fun reset() = updateSettings { it.cleared() }
+
+    private var surpriseJob: Job? = null
+
+    /**
+     * Corrects the photo and applies the style that suits it best, as one undo step.
+     * Pressed again while that style is still on, it moves to the next best one.
+     */
+    fun surprise() {
+        val image = previewSource.value ?: return
+        if (_state.value.surprising) return
+        _state.update { it.copy(surprising = true) }
+        surpriseJob = viewModelScope.launch {
+            try {
+                // Who is in the photo matters for the choice.
+                _state.first { !it.analyzing }
+                var before: EditorUiState
+                var ideas: List<SmartEdit.Suggestion>
+                do {
+                    before = _state.value
+                    ideas = withContext(Dispatchers.Default) {
+                        SmartEdit.suggest(image, before.analysis ?: Analysis(), before.settings)
+                    }
+                    // Something changed meanwhile, such as a face to hide: start from that instead.
+                } while (_state.value.settings != before.settings)
+                val last = before.surprise?.takeIf { it.settings.look == before.settings.look }
+                val pick = ideas[(ideas.indexOfFirst { it.name == last?.name } + 1) % ideas.size]
+                commitNow()
+                _state.update { it.copy(settings = pick.settings, surprise = pick) }
+                commitNow()
+            } finally {
+                // A cancelled run must not switch off the one that replaced it.
+                if (sourceIs(image)) _state.update { it.copy(surprising = false) }
+            }
+        }
+    }
 
     fun undo() {
         commitNow()
