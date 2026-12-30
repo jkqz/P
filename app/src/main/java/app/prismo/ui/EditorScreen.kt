@@ -104,6 +104,7 @@ import app.prismo.imagefx.FrameStyle
 import app.prismo.imagefx.Look
 import app.prismo.imagefx.MoshStyle
 import app.prismo.imagefx.Preset
+import app.prismo.imagefx.RedrawStyle
 import app.prismo.imagefx.SortDirection
 import app.prismo.update.UpdateViewModel
 
@@ -799,6 +800,13 @@ private fun EffectsTab(state: EditorUiState, onChange: ((EditSettings) -> EditSe
     LabeledSlider("Scanlines", s.scanlines) { v -> onChange { it.copy(scanlines = v) } }
     LabeledSlider("Rain on glass", s.rain) { v -> onChange { it.copy(rain = v) } }
     LabeledSlider("VHS tape", s.vhs) { v -> onChange { it.copy(vhs = v) } }
+    Spacer(Modifier.height(8.dp))
+    SectionTitle("Redraw the photo")
+    ChipRow(RedrawStyle.entries, s.redraw, { it.label }) { style -> onChange { it.copy(redraw = style) } }
+    if (s.redraw != RedrawStyle.OFF) {
+        val name = if (s.redraw == RedrawStyle.ASCII || s.redraw == RedrawStyle.TYPEWRITER) "Character size" else "Dot size"
+        LabeledSlider(name, s.redrawSize) { v -> onChange { it.copy(redrawSize = v) } }
+    }
     Spacer(Modifier.height(8.dp))
     SectionTitle("Date stamp")
     ChipRow(DateStamp.entries, s.dateStamp, { it.label }) { style -> onChange { it.copy(dateStamp = style) } }

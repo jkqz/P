@@ -97,6 +97,10 @@ data class EditSettings(
     val vignette: Float = 0f,
     val scanlines: Float = 0f,
     val letterbox: Boolean = false,
+    /** Redraws the photo as text characters or print dots. */
+    val redraw: RedrawStyle = RedrawStyle.OFF,
+    /** From fine (0) to coarse (1) characters or dots. */
+    val redrawSize: Float = 0.25f,
     // Colour
     val duotone: Duotone = Duotone.OFF,
     val duotoneAmount: Float = 0.85f,
@@ -242,6 +246,10 @@ data class EditSettings(
                 scanlines = 0.45f, grain = 0.4f, vignette = 0.35f, chromatic = 0.05f,
                 faceTracking = FaceTracking.WHITE, dateStamp = DateStamp.SECURITY,
             )
+            Look.NIGHT_VISION -> base.copy(
+                glow = 0.5f, grain = 0.6f, scanlines = 0.12f, frame = FrameStyle.GOGGLES,
+            )
+            Look.THERMAL -> base.copy(scanlines = 0.1f)
         }
     }
 }
