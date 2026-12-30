@@ -87,6 +87,21 @@ class EditorUiTest {
             compose.waitUntil(90_000) { viewModel.state.value.let { it.analysis != null && it.rendered != null } }
             assertTrue("no face found", viewModel.state.value.analysis!!.faces.isNotEmpty())
 
+            // Surprise edits the photo as one undo step; a second tap brings a different style.
+            val untouched = settings()
+            compose.onNodeWithText("Surprise me").performClick()
+            compose.waitUntil(20_000) { viewModel.state.value.let { it.surprise != null && !it.surprising } }
+            val first = viewModel.state.value.surprise!!
+            assertEquals(first.settings, settings())
+            screenshot("surprise")
+            compose.onNodeWithText("Surprise me").performClick()
+            compose.waitUntil(20_000) { viewModel.state.value.let { it.surprise!!.name != first.name && !it.surprising } }
+            screenshot("surprise-again")
+            compose.onNodeWithContentDescription("Undo").performClick()
+            assertEquals(first.settings, settings())
+            compose.onNodeWithContentDescription("Undo").performClick()
+            assertEquals(untouched, settings())
+
             // Adjust
             compose.onNodeWithText("Adjust").performClick()
             compose.onNodeWithText("Exposure").assertExists()

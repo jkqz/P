@@ -53,6 +53,12 @@ object EditorIcons {
             "M8.5,13.5l2.5,3.01L14.5,12l4.5,6H5l3.5,-4.5z",
     )
 
+    val Surprise = icon(
+        "Surprise",
+        "M10,4l1.9,5.1L17,11l-5.1,1.9L10,18l-1.9,-5.1L3,11l5.1,-1.9zM18,2l0.9,2.1L21,5l-2.1,0.9L18,8l-0.9,-2.1L15,5l2.1,-0.9z" +
+            "M18.5,15l0.9,2.1 2.1,0.9 -2.1,0.9 -0.9,2.1 -0.9,-2.1 -2.1,-0.9 2.1,-0.9z",
+    )
+
     private fun icon(name: String, path: String): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
             .addPath(addPathNodes(path), fill = SolidColor(Color.White))

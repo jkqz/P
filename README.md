@@ -28,6 +28,12 @@ Everything runs on the phone; no photo leaves the device.
 | Night vision | Amplified green phosphor with grain and a goggle window; lifts dark photos |
 | Thermal | Heat-camera colours, with detected people as the hottest thing in the picture |
 
+**Surprise me** looks at the photo (light, colours, faces, night or day, snow,
+greenery), corrects its exposure, contrast and white balance, and applies the look
+that suits it best. Tap again for the next best one. It keeps your crop, hidden
+faces and text, every slider stays adjustable, and it is one undo step. New looks
+join in by themselves; one line in `SmartEdit.kt` says which photos they suit.
+
 **Duotone**: map the photo onto two colours (Mono, Neon, Acid, Inferno, Ice,
 Blood). Turn on *Background only* to keep the person in natural colour, for
 a colour-pop edit.
