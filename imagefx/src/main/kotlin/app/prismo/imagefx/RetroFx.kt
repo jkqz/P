@@ -20,6 +20,7 @@ enum class FrameStyle(val label: String) {
     FILM_STRIP("Film strip"),
     INSTANT("Instant"),
     VIEWFINDER("Viewfinder"),
+    GOGGLES("Goggles"),
 }
 
 /** The moment printed by [DateStamp]. Month is 1..12, hour 0..23. */
@@ -258,6 +259,7 @@ object RetroFx {
             if (src.height >= src.width) filmStrip(src) else rotateCcw(filmStrip(rotateCw(src)))
         FrameStyle.INSTANT -> instant(src, seed)
         FrameStyle.VIEWFINDER -> viewfinder(src)
+        FrameStyle.GOGGLES -> SensorFx.goggles(src)
     }
 
     /** A scanned 35mm negative strip: sprocket holes, edge markings, a rounded frame window. */

@@ -28,7 +28,10 @@ object Renderer {
             ),
         ) { Adjust.apply(it, s) },
         Stage("haze", s.haze) { Effects.haze(it, s.haze) },
-        Stage("grade", listOf(s.look, s.lookStrength)) { Effects.grade(it, s.look, s.lookStrength) },
+        // Thermal reads people as warm; the other looks don't depend on what was detected.
+        Stage("grade", listOf(s.look, s.lookStrength, analysis.takeIf { s.look == Look.THERMAL }?.personMask)) {
+            SensorFx.grade(it, s.look, s.lookStrength, analysis.personMask)
+        },
         Stage("duotone", listOf(s.duotone, s.duotoneAmount, s.duotoneBackgroundOnly, analysis)) {
             CreativeFx.duotone(it, s.duotone, s.duotoneAmount, analysis.personMask, s.duotoneBackgroundOnly)
         },
@@ -53,6 +56,8 @@ object Renderer {
         Stage("dust", s.dust) { Effects.dust(it, s.dust) },
         Stage("grain", s.grain) { Effects.grain(it, s.grain) },
         Stage("vignette", s.vignette) { Effects.vignette(it, s.vignette) },
+        // Redraws the finished picture, so the marks themselves stay clean.
+        Stage("redraw", listOf(s.redraw, s.redrawSize)) { RedrawFx.redraw(it, s.redraw, s.redrawSize) },
         Stage("scanlines", s.scanlines) { Effects.scanlines(it, s.scanlines) },
         Stage("letterbox", s.letterbox) { if (s.letterbox) Effects.letterbox(it) else it },
         // Overlays last, so no effect smears the text or the border.
