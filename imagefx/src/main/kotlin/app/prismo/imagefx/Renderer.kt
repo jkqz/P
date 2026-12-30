@@ -56,9 +56,19 @@ object Renderer {
         Stage("scanlines", s.scanlines) { Effects.scanlines(it, s.scanlines) },
         Stage("letterbox", s.letterbox) { if (s.letterbox) Effects.letterbox(it) else it },
         // Overlays last, so no effect smears the text or the border.
-        Stage("dateStamp", listOf(s.dateStamp, s.stampDate, s.frame)) {
+        Stage("faceTracking", listOf(s.faceTracking, analysis.faces, s.dateStamp, s.stampDate, s.frame)) {
+            if (s.faceTracking == FaceTracking.OFF) it else SurveillanceFx.trackFaces(
+                it, analysis.faces, s.faceTracking, SurveillanceFx.seedFor(s.stampDate),
+                avoid = if (s.dateStamp != DateStamp.SECURITY) emptyList() else listOf(
+                    SurveillanceFx.clockArea(
+                        it.width, it.height, s.stampDate ?: StampDate.now(), analysis.faces, s.frame == FrameStyle.VIEWFINDER,
+                    ),
+                ),
+            )
+        },
+        Stage("dateStamp", listOf(s.dateStamp, s.stampDate, s.frame, if (s.dateStamp == DateStamp.SECURITY) analysis.faces else null)) {
             if (s.dateStamp == DateStamp.OFF) it else RetroFx.dateStamp(
-                it, s.dateStamp, s.stampDate ?: StampDate.now(), inViewfinder = s.frame == FrameStyle.VIEWFINDER,
+                it, s.dateStamp, s.stampDate ?: StampDate.now(), inViewfinder = s.frame == FrameStyle.VIEWFINDER, faces = analysis.faces,
             )
         },
         Stage("frame", s.frame) { RetroFx.frame(it, s.frame) },

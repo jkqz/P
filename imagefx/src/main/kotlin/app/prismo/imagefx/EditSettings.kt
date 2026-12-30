@@ -94,6 +94,8 @@ data class EditSettings(
     /** Date printed by [dateStamp]. Null prints the current date. */
     val stampDate: StampDate? = null,
     val frame: FrameStyle = FrameStyle.OFF,
+    /** Boxes with made-up ID numbers around detected faces. */
+    val faceTracking: FaceTracking = FaceTracking.OFF,
     /** Crop, rotation and flip, applied before every effect. */
     val geometry: Geometry = Geometry(),
     /** Text on top of everything else. */
@@ -216,6 +218,10 @@ data class EditSettings(
             Look.DISPOSABLE -> base.copy(
                 halation = 0.25f, grain = 0.35f, dust = 0.1f, vignette = 0.3f, lightLeak = 0.15f,
                 dateStamp = DateStamp.FILM,
+            )
+            Look.SURVEILLANCE -> base.copy(
+                scanlines = 0.45f, grain = 0.4f, vignette = 0.35f, chromatic = 0.05f,
+                faceTracking = FaceTracking.WHITE, dateStamp = DateStamp.SECURITY,
             )
         }
     }
