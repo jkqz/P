@@ -98,6 +98,7 @@ import app.prismo.imagefx.DateStamp
 import app.prismo.imagefx.Duotone
 import app.prismo.imagefx.EditSettings
 import app.prismo.imagefx.FacePrivacy
+import app.prismo.imagefx.FaceTracking
 import app.prismo.imagefx.FlareStyle
 import app.prismo.imagefx.FrameStyle
 import app.prismo.imagefx.Look
@@ -527,7 +528,7 @@ private fun ControlPanel(
                 PanelTab.ADJUST -> AdjustTab(state.settings, onChange)
                 PanelTab.PRIVACY -> blurTools()
                 PanelTab.LIGHT -> LightTab(state.settings, onChange)
-                PanelTab.EFFECTS -> EffectsTab(state.settings, state.analysis?.personMask != null, onChange)
+                PanelTab.EFFECTS -> EffectsTab(state, onChange)
                 PanelTab.TEXT -> TextTab(state, viewModel)
             }
         }
@@ -786,13 +787,14 @@ private fun PrivacyTab(
 }
 
 @Composable
-private fun EffectsTab(s: EditSettings, hasPerson: Boolean, onChange: ((EditSettings) -> EditSettings) -> Unit) {
+private fun EffectsTab(state: EditorUiState, onChange: ((EditSettings) -> EditSettings) -> Unit) {
+    val s = state.settings
     LabeledSlider("Film grain", s.grain) { v -> onChange { it.copy(grain = v) } }
     LabeledSlider("Dust & scratches", s.dust) { v -> onChange { it.copy(dust = v) } }
     LabeledSlider("Chromatic aberration", s.chromatic) { v -> onChange { it.copy(chromatic = v) } }
     LabeledSlider("Prism split", s.prism) { v -> onChange { it.copy(prism = v) } }
     LabeledSlider("Glitch", s.glitch) { v -> onChange { it.copy(glitch = v) } }
-    StreakControls(s, hasPerson, onChange)
+    StreakControls(s, state.analysis?.personMask != null, onChange)
     LabeledSlider("Vignette", s.vignette) { v -> onChange { it.copy(vignette = v) } }
     LabeledSlider("Scanlines", s.scanlines) { v -> onChange { it.copy(scanlines = v) } }
     LabeledSlider("Rain on glass", s.rain) { v -> onChange { it.copy(rain = v) } }
@@ -800,6 +802,16 @@ private fun EffectsTab(s: EditSettings, hasPerson: Boolean, onChange: ((EditSett
     Spacer(Modifier.height(8.dp))
     SectionTitle("Date stamp")
     ChipRow(DateStamp.entries, s.dateStamp, { it.label }) { style -> onChange { it.copy(dateStamp = style) } }
+    Spacer(Modifier.height(8.dp))
+    SectionTitle("Face tracking")
+    if (s.faceTracking != FaceTracking.OFF && !state.analyzing && state.analysis?.faces.isNullOrEmpty()) {
+        Text(
+            "No faces found in this photo, so there is nothing to track",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    ChipRow(FaceTracking.entries, s.faceTracking, { it.label }) { style -> onChange { it.copy(faceTracking = style) } }
     Spacer(Modifier.height(8.dp))
     SectionTitle("Frame")
     ChipRow(FrameStyle.entries, s.frame, { it.label }) { style -> onChange { it.copy(frame = style) } }
