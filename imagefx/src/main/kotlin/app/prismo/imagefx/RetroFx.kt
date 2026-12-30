@@ -12,6 +12,7 @@ enum class DateStamp(val label: String) {
     OFF("Off"),
     CAMCORDER("Camcorder"),
     FILM("Film date"),
+    SECURITY("Security cam"),
 }
 
 /** A border or overlay that frames the whole photo. */
@@ -127,11 +128,15 @@ object RetroFx {
 
     // ---- Date stamps -----------------------------------------------------------
 
-    /** [inViewfinder] leaves out the PLAY marker, since the viewfinder frame shows REC there. */
-    fun dateStamp(src: Image, style: DateStamp, date: StampDate, inViewfinder: Boolean = false): Image = when (style) {
+    /**
+     * [inViewfinder] leaves out the PLAY marker, since the viewfinder frame shows REC there.
+     * The security clock moves to another corner rather than cover one of the [faces].
+     */
+    fun dateStamp(src: Image, style: DateStamp, date: StampDate, inViewfinder: Boolean = false, faces: List<Box> = emptyList()): Image = when (style) {
         DateStamp.OFF -> src
         DateStamp.CAMCORDER -> camcorderStamp(src, date, showPlay = !inViewfinder)
         DateStamp.FILM -> filmStamp(src, date)
+        DateStamp.SECURITY -> SurveillanceFx.clock(src, date, faces, inViewfinder)
     }
 
     /** White on-screen-display text, the way a camcorder burns it into the tape. */
