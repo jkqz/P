@@ -737,7 +737,7 @@ private fun PrivacyTab(
         if (s.facePrivacy.eyesOnly) {
             LabeledSlider("Eye cover size", s.eyeSize) { v -> onChange { it.copy(eyeSize = v) } }
         }
-        if (s.facePrivacy !in listOf(FacePrivacy.OFF, FacePrivacy.SOLID, FacePrivacy.EYE_BAR)) {
+        if (s.facePrivacy.hasStrength) {
             LabeledSlider("Strength", s.faceStrength) { v -> onChange { it.copy(faceStrength = v) } }
         }
         ToolChip("Choose faces or draw areas", tool == BlurTool.FACES) { on -> onTool(if (on) BlurTool.FACES else BlurTool.NONE) }

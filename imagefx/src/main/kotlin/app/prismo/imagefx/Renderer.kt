@@ -11,9 +11,17 @@ object Renderer {
 
     fun stages(s: EditSettings, analysis: Analysis, text: TextRasterizer? = null): List<Stage> = listOf(
         // Hide faces first, so no later effect can bring detail back.
-        Stage("facePrivacy", listOf(s.facePrivacy, s.faceStrength, s.eyeSize, analysis.hiddenFaces, analysis.hiddenEyes, analysis.hiddenAreas)) {
+        Stage(
+            "facePrivacy",
+            listOf(
+                s.facePrivacy, s.faceStrength, s.eyeSize, analysis.hiddenFaces, analysis.hiddenEyes, analysis.hiddenAreas,
+                // Only the silhouette follows the outline; the rest need no new render when it changes.
+                if (s.facePrivacy == FacePrivacy.SILHOUETTE) analysis else Unit,
+            ),
+        ) {
             Effects.facePrivacy(
                 it, analysis.hiddenFaces, s.facePrivacy, s.faceStrength, analysis.hiddenAreas, analysis.hiddenEyes, s.eyeSize,
+                analysis.faces, analysis.personMask,
             )
         },
         Stage("backgroundBlur", listOf(s.backgroundBlur, s.blurMode, s.blurAngle, analysis)) {
