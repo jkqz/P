@@ -22,6 +22,7 @@ enum class Look(val label: String) {
     CAMCORDER("Camcorder"),
     RAIN_CITY("Rain city"),
     DISPOSABLE("Disposable"),
+    SURVEILLANCE("Surveillance"),
     ;
 
     /** The look's colour function on linear-ish 0..1 RGB. Writes the result into [out]. */
@@ -42,6 +43,7 @@ enum class Look(val label: String) {
             CAMCORDER -> camcorder(r, g, b, out)
             RAIN_CITY -> rainCity(r, g, b, out)
             DISPOSABLE -> disposable(r, g, b, out)
+            SURVEILLANCE -> surveillance(r, g, b, out)
         }
         out[0] = clamp01(out[0]); out[1] = clamp01(out[1]); out[2] = clamp01(out[2])
     }
@@ -272,6 +274,15 @@ private fun disposable(r0: Float, g0: Float, b0: Float, out: FloatArray) {
     g += 0.035f * sh
     b += 0.01f * sh
     set(out, fade(r, 0.035f), fade(g, 0.045f), fade(b, 0.04f))
+}
+
+/** Cheap security camera: almost no colour, a cold green cast, milky blacks and blown highlights. */
+private fun surveillance(r0: Float, g0: Float, b0: Float, out: FloatArray) {
+    val l = luma(r0, g0, b0)
+    val r = sCurve(lerp(l, r0, 0.22f) * 1.06f, 0.35f)
+    val g = sCurve(lerp(l, g0, 0.22f) * 1.12f, 0.35f)
+    val b = sCurve(lerp(l, b0, 0.22f) * 1.07f, 0.35f)
+    set(out, fade(r * 0.94f, 0.04f), fade(g, 0.065f), fade(b * 0.97f, 0.06f))
 }
 
 // ---- Curve helpers ----------------------------------------------------------
