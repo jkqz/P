@@ -155,7 +155,11 @@ object SmartEdit {
 
     /** Fits a style to this photo: less of it on people, and nothing that lands on a face. */
     private fun tune(styled: EditSettings, s: PhotoStats, img: Image, analysis: Analysis): EditSettings {
-        var out = styled.withLookIntensity(if (s.faces > 0) 0.75f else 0.9f)
+        // Glow and haze spread from bright areas, so photos full of them need less.
+        val bright = if (s.monochrome) 0f else 0.2f * smoothstep(0.03f, 0.2f, s.pale)
+        var out = styled.withLookIntensity((if (s.faces > 0) 0.75f else 0.9f) - bright)
+        // The full effect fogs up the window; a few drops leave the view sharp.
+        if (out.rain > 0f) out = out.copy(rain = out.rain * 0.4f)
         if (out.letterbox) {
             // The bars eat into anything that isn't a wide shot, and must never cut off a head.
             val bar = letterboxShare(img)
