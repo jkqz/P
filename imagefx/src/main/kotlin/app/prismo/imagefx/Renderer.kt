@@ -11,9 +11,17 @@ object Renderer {
 
     fun stages(s: EditSettings, analysis: Analysis, text: TextRasterizer? = null): List<Stage> = listOf(
         // Hide faces first, so no later effect can bring detail back.
-        Stage("facePrivacy", listOf(s.facePrivacy, s.faceStrength, s.eyeSize, analysis.hiddenFaces, analysis.hiddenEyes, analysis.hiddenAreas)) {
+        Stage(
+            "facePrivacy",
+            listOf(
+                s.facePrivacy, s.faceStrength, s.eyeSize, analysis.hiddenFaces, analysis.hiddenEyes, analysis.hiddenAreas,
+                // Only the silhouette follows the outline; the rest need no new render when it changes.
+                if (s.facePrivacy == FacePrivacy.SILHOUETTE) analysis else Unit,
+            ),
+        ) {
             Effects.facePrivacy(
                 it, analysis.hiddenFaces, s.facePrivacy, s.faceStrength, analysis.hiddenAreas, analysis.hiddenEyes, s.eyeSize,
+                analysis.faces, analysis.personMask,
             )
         },
         Stage("backgroundBlur", listOf(s.backgroundBlur, s.blurMode, s.blurAngle, analysis)) {
@@ -46,6 +54,12 @@ object Renderer {
         // The window sits between the camera and the light, so rain comes after it.
         Stage("rain", s.rain) { CreativeFx.rain(it, s.rain) },
         // Distortion and texture
+        Stage("datamosh", listOf(s.datamosh, s.moshStyle, s.streaksBackgroundOnly, analysis)) {
+            StreakFx.datamosh(it, s.datamosh, s.moshStyle, analysis.personMask, s.streaksBackgroundOnly)
+        },
+        Stage("pixelSort", listOf(s.pixelSort, s.sortDirection, s.streaksBackgroundOnly, analysis)) {
+            StreakFx.pixelSort(it, s.pixelSort, s.sortDirection, analysis.personMask, s.streaksBackgroundOnly)
+        },
         Stage("prism", s.prism) { MotionFx.prism(it, s.prism) },
         Stage("chromatic", s.chromatic) { Effects.chromaticAberration(it, s.chromatic) },
         Stage("glitch", s.glitch) { MotionFx.glitch(it, s.glitch) },

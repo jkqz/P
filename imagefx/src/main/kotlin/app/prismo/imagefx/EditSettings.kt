@@ -1,14 +1,27 @@
 package app.prismo.imagefx
 
 /** How detected faces are hidden. */
-enum class FacePrivacy(val label: String, val eyesOnly: Boolean = false) {
+enum class FacePrivacy(
+    val label: String,
+    val eyesOnly: Boolean = false,
+    /** Replaces the face with something drawn, see [FaceCovers]. */
+    val drawn: Boolean = false,
+) {
     OFF("Off"),
     BLUR("Blur"),
     PIXELATE("Pixelate"),
     BLOCK("Square blur"),
     SOLID("Black box"),
+    TAPE("Censor tape", drawn = true),
+    STATIC("Static", drawn = true),
+    BARCODE("Barcode", drawn = true),
+    SILHOUETTE("Silhouette", drawn = true),
     EYE_BAR("Eye bar", eyesOnly = true),
     EYE_BLUR("Eye blur", eyesOnly = true),
+    ;
+
+    /** Whether the strength setting changes anything. */
+    val hasStrength: Boolean get() = this == BLUR || this == PIXELATE || this == BLOCK || this == EYE_BLUR
 }
 
 /** The kind of blur used for the background. */
@@ -73,6 +86,12 @@ data class EditSettings(
     val chromatic: Float = 0f,
     val prism: Float = 0f,
     val glitch: Float = 0f,
+    val datamosh: Float = 0f,
+    val moshStyle: MoshStyle = MoshStyle.MELT,
+    val pixelSort: Float = 0f,
+    val sortDirection: SortDirection = SortDirection.DOWN,
+    /** Datamosh and pixel sort leave the detected person alone. */
+    val streaksBackgroundOnly: Boolean = false,
     val grain: Float = 0f,
     val dust: Float = 0f,
     val vignette: Float = 0f,

@@ -38,8 +38,10 @@ a colour-pop edit.
 
 **Blur**
 
-- Hide faces: every detected face gets a round blur, a mosaic, a square blur or
-  a black box, or only the eyes are covered with a black bar or a soft blur that
+- Hide faces: every detected face gets a round blur, a mosaic, a square blur, a
+  black box, strips of censor tape, TV static or a barcode label. Silhouette turns
+  the whole person black along their outline (just the head if no outline is found). Or only the eyes are covered with a
+  black bar or a soft blur that
   follows the tilt of the head (ML Kit face detection and eye positions, plus the outline model for faces that are turned or partly covered). Tap a face to leave it visible, or drag
   a box over anything else to hide it too, such as a number plate.
 - Background blur in three styles: lens (round, like portrait mode, with lights
@@ -62,7 +64,8 @@ leaks; holographic rainbow sheen; sparkles (star glints on highlights plus
 glitter); bokeh orbs that keep clear of the person; mirrored double exposure.
 
 **Effects**: film grain, dust & scratches, chromatic aberration, prism split,
-glitch, vignette, scanlines, cinema bars, rain on glass (fogged window with
+glitch, datamosh (the photo melts, drifts or bursts apart), pixel sort (bright
+areas smear into streaks), vignette, scanlines, cinema bars, rain on glass (fogged window with
 refracting droplets), VHS tape. Date stamps print the day the photo was taken
 (camcorder text, glowing orange film digits or a security camera clock). Face
 tracking draws a thin box with a made-up ID number around every detected face.
