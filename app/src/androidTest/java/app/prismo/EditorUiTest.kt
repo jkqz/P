@@ -100,6 +100,11 @@ class EditorUiTest {
             compose.onNodeWithText("Eye blur").performScrollTo().performClick()
             assertEquals(FacePrivacy.EYE_BLUR, settings().facePrivacy)
             screenshot("eye-blur")
+            for (cover in listOf("Censor tape", "Static", "Barcode", "Silhouette")) {
+                compose.onNodeWithText(cover).performScrollTo().performClick()
+                assertEquals(cover, settings().facePrivacy.label)
+                screenshot(cover.lowercase().replace(' ', '-'))
+            }
             compose.onNodeWithText("Square blur").performScrollTo().performClick()
             compose.onNodeWithText("Choose faces or draw areas").performScrollTo().performClick()
             screenshot("faces-hidden")
