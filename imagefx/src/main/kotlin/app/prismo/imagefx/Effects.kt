@@ -29,8 +29,11 @@ object Effects {
         areas: List<Box> = emptyList(),
         eyes: List<EyeBand> = faces.map { EyeBand.estimate(it) },
         eyeSize: Float = 0.5f,
+        allFaces: List<Box> = faces,
+        personMask: Mask? = null,
     ): Image {
         if (mode == FacePrivacy.OFF || (faces.isEmpty() && areas.isEmpty() && eyes.isEmpty())) return src
+        if (mode.drawn) return FaceCovers.apply(src, mode, faces, eyes, areas, allFaces, personMask)
         val out = src.copy()
         for (area in areas) {
             val left = clampInt((area.left * src.width).toInt(), 0, src.width - 1)
@@ -42,7 +45,7 @@ object Effects {
                 // A round blur would leave the corners of the drawn box readable.
                 FacePrivacy.BLUR, FacePrivacy.BLOCK, FacePrivacy.EYE_BLUR -> blurBlock(out, left, top, w, h, strength)
                 FacePrivacy.SOLID, FacePrivacy.EYE_BAR -> fillBlock(out, left, top, w, h)
-                FacePrivacy.OFF -> Unit
+                else -> Unit
             }
         }
         if (mode.eyesOnly) {

@@ -89,6 +89,14 @@ internal object PixelFont {
         }
     }
 
+    /** Whether font pixel ([x], [y]) of [text], counted from its top-left corner, is inked. */
+    fun covers(text: String, x: Int, y: Int): Boolean {
+        if (x < 0 || y !in 0 until GLYPH_H) return false
+        val ch = text.getOrNull(x / (GLYPH_W + 1)) ?: return false
+        val glyph = glyphs[ch] ?: return false
+        return glyph[y].getOrNull(x % (GLYPH_W + 1)) == '#'
+    }
+
     private fun fillBlock(mask: FloatArray, w: Int, h: Int, x0: Int, y0: Int, size: Int) {
         for (y in maxOf(0, y0) until minOf(h, y0 + size)) {
             val row = y * w
