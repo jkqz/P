@@ -57,6 +57,12 @@ object Renderer {
         // The window sits between the camera and the light, so rain comes after it.
         Stage("rain", s.rain) { CreativeFx.rain(it, s.rain) },
         // Distortion and texture
+        Stage("datamosh", listOf(s.datamosh, s.moshStyle, s.streaksBackgroundOnly, analysis)) {
+            StreakFx.datamosh(it, s.datamosh, s.moshStyle, analysis.personMask, s.streaksBackgroundOnly)
+        },
+        Stage("pixelSort", listOf(s.pixelSort, s.sortDirection, s.streaksBackgroundOnly, analysis)) {
+            StreakFx.pixelSort(it, s.pixelSort, s.sortDirection, analysis.personMask, s.streaksBackgroundOnly)
+        },
         Stage("prism", s.prism) { MotionFx.prism(it, s.prism) },
         Stage("chromatic", s.chromatic) { Effects.chromaticAberration(it, s.chromatic) },
         Stage("glitch", s.glitch) { MotionFx.glitch(it, s.glitch) },
