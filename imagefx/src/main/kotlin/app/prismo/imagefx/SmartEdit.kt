@@ -82,6 +82,12 @@ object SmartEdit {
             if (s.faces == 0) 0.15f
             else 0.25f + 0.33f * (1f - smoothstep(0.07f, 0.13f, s.colour)) * (1f - smoothstep(0.1f, 0.2f, s.faceSize))
         },
+        look(Look.NIGHT_VISION, "very dark, with few lights") { s ->
+            0.1f + 0.55f * s.night * (1f - smoothstep(0.35f, 0.7f, s.white))
+        },
+        look(Look.THERMAL, "people in the dark") { s ->
+            0.1f + 0.4f * smoothstep(0.08f, 0.3f, s.people) * smoothstep(0.35f, 0.6f, s.dark)
+        },
         look(Look.CAMCORDER, "a busy, candid moment") { s ->
             if (s.monochrome) 0.1f else 0.2f + 0.3f * smoothstep(2f, 6f, s.faces.toFloat())
         },
