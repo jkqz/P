@@ -24,6 +24,7 @@ Everything runs on the phone; no photo leaves the device.
 | Camcorder | Hot home-video colour, VHS tape smear, viewfinder overlay, date stamp |
 | Rain city | Teal night streets with sodium highlights, shot through a rainy window |
 | Disposable | Warm flash-lit film, halation, orange date imprint |
+| Surveillance | Washed-out security camera, scanlines, boxes and fake ID numbers on faces, camera clock |
 
 **Surprise me** looks at the photo (light, colours, faces, night or day, snow,
 greenery), corrects its exposure, contrast and white balance, and applies the look
@@ -63,8 +64,9 @@ glitter); bokeh orbs that keep clear of the person; mirrored double exposure.
 **Effects**: film grain, dust & scratches, chromatic aberration, prism split,
 glitch, vignette, scanlines, cinema bars, rain on glass (fogged window with
 refracting droplets), VHS tape. Date stamps print the day the photo was taken
-(camcorder text or glowing orange film digits). Frames: 35mm film strip,
-instant photo border, camcorder viewfinder.
+(camcorder text, glowing orange film digits or a security camera clock). Face
+tracking draws a thin box with a made-up ID number around every detected face.
+Frames: 35mm film strip, instant photo border, camcorder viewfinder.
 
 **Editing**
 
