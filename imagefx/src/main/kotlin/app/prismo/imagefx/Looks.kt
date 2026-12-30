@@ -23,6 +23,8 @@ enum class Look(val label: String) {
     RAIN_CITY("Rain city"),
     DISPOSABLE("Disposable"),
     SURVEILLANCE("Surveillance"),
+    NIGHT_VISION("Night vision"),
+    THERMAL("Thermal"),
     ;
 
     /** The look's colour function on linear-ish 0..1 RGB. Writes the result into [out]. */
@@ -44,6 +46,8 @@ enum class Look(val label: String) {
             RAIN_CITY -> rainCity(r, g, b, out)
             DISPOSABLE -> disposable(r, g, b, out)
             SURVEILLANCE -> surveillance(r, g, b, out)
+            NIGHT_VISION -> nightVision(r, g, b, out)
+            THERMAL -> gradientMap(heatStops, luma(r, g, b), out)
         }
         out[0] = clamp01(out[0]); out[1] = clamp01(out[1]); out[2] = clamp01(out[2])
     }
@@ -284,6 +288,25 @@ private fun surveillance(r0: Float, g0: Float, b0: Float, out: FloatArray) {
     val b = sCurve(lerp(l, b0, 0.22f) * 1.07f, 0.35f)
     set(out, fade(r * 0.94f, 0.04f), fade(g, 0.065f), fade(b * 0.97f, 0.06f))
 }
+
+/** Image-intensifier phosphor: no true black, and lights burn out to a pale green-white. */
+private fun nightVision(r: Float, g: Float, b: Float, out: FloatArray) {
+    val l = sCurve(luma(r, g, b), 0.45f)
+    val burn = smoothstep(0.65f, 1f, l)
+    set(out, 0.02f + 0.3f * l * l + 0.48f * burn, 0.09f + 0.9f * l, 0.05f + 0.34f * l + 0.32f * burn)
+}
+
+/** A thermal camera's palette, cold to hot (see [SensorFx] for how the photo becomes heat). */
+private val heatStops = arrayOf(
+    floatArrayOf(0.00f, 0.01f, 0.01f, 0.10f),
+    floatArrayOf(0.16f, 0.08f, 0.06f, 0.50f),
+    floatArrayOf(0.32f, 0.10f, 0.42f, 0.78f),
+    floatArrayOf(0.45f, 0.42f, 0.12f, 0.66f),
+    floatArrayOf(0.60f, 0.90f, 0.14f, 0.26f),
+    floatArrayOf(0.75f, 1.00f, 0.52f, 0.05f),
+    floatArrayOf(0.89f, 1.00f, 0.90f, 0.22f),
+    floatArrayOf(1.00f, 1.00f, 1.00f, 0.92f),
+)
 
 // ---- Curve helpers ----------------------------------------------------------
 
