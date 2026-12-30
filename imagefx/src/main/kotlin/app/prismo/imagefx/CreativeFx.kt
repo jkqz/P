@@ -2,21 +2,27 @@ package app.prismo.imagefx
 
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-/** A two-colour gradient map. [MONO] is plain black and white, for colour-pop edits. */
+/**
+ * Two inks: [dark] prints the shadows and [light] the highlights. Both are strong
+ * colours of different hues; a near-black shadow would read as a single tint.
+ * [MONO] is plain black and white, for colour-pop edits.
+ */
 enum class Duotone(val label: String, internal val dark: Int, internal val light: Int) {
     OFF("Off", 0, 0),
     MONO("Mono", rgb(8, 8, 10), rgb(245, 245, 240)),
-    NEON("Neon", rgb(36, 8, 92), rgb(255, 92, 196)),
-    ACID("Acid", rgb(4, 40, 30), rgb(200, 255, 60)),
-    INFERNO("Inferno", rgb(40, 0, 10), rgb(255, 170, 40)),
-    ICE("Ice", rgb(6, 20, 64), rgb(170, 240, 255)),
-    BLOOD("Blood", rgb(10, 6, 8), rgb(235, 30, 45)),
+    NEON("Neon", rgb(38, 16, 190), rgb(255, 104, 172)),
+    ACID("Acid", rgb(92, 10, 150), rgb(196, 255, 50)),
+    INFERNO("Inferno", rgb(168, 0, 72), rgb(255, 206, 48)),
+    ICE("Ice", rgb(16, 44, 176), rgb(150, 255, 226)),
+    BLOOD("Blood", rgb(160, 0, 22), rgb(255, 222, 196)),
 }
 
 /** Dreamy and textural effects: sparkles, bokeh, double exposure, rain on glass, duotone. */
@@ -296,26 +302,62 @@ object CreativeFx {
      */
     fun duotone(src: Image, style: Duotone, amount: Float, personMask: Mask?, backgroundOnly: Boolean): Image {
         if (style == Duotone.OFF || amount <= 0f) return src
-        val w = src.width
-        val h = src.height
         val keep = if (backgroundOnly && personMask != null) MaskRefine.refine(src, personMask) else null
-        val dr = red(style.dark).toFloat()
-        val dg = green(style.dark).toFloat()
-        val db = blue(style.dark).toFloat()
-        val lr = red(style.light).toFloat()
-        val lg = green(style.light).toFloat()
-        val lb = blue(style.light).toFloat()
-        val out = IntArray(w * h)
+        val ramp = duotoneRamp(src, style, keep)
+        val out = IntArray(src.pixels.size)
         for (i in out.indices) {
             val p = src.pixels[i]
-            // A gentle S-curve keeps the two colours punchy.
-            var t = luma(red(p) / 255f, green(p) / 255f, blue(p) / 255f)
-            t = smoothstep(0.02f, 0.98f, t)
-            val mapped = rgb(lerp(dr, lr, t).toInt(), lerp(dg, lg, t).toInt(), lerp(db, lb, t).toInt())
             val k = amount * (1f - (keep?.get(i) ?: 0f))
-            out[i] = mixPixel(p, mapped, k)
+            out[i] = mixPixel(p, ramp[toneOf(p)], k)
         }
-        return Image(w, h, out)
+        return Image(src.width, src.height, out)
+    }
+
+    /** Brightness in fine steps, so smooth skies don't band. */
+    private const val TONES = 1024
+
+    private fun toneOf(p: Int): Int =
+        (luma(red(p) / 255f, green(p) / 255f, blue(p) / 255f) * (TONES - 1) + 0.5f).toInt().coerceIn(0, TONES - 1)
+
+    /**
+     * The colour for each brightness. The split between the two inks follows the photo's
+     * own tones, so a dark or a bright photo still gets a good share of both. Areas in
+     * [keep] stay as they are, so they don't count. Mono keeps the photo's own exposure.
+     */
+    private fun duotoneRamp(src: Image, style: Duotone, keep: FloatArray?): IntArray {
+        if (style == Duotone.MONO) {
+            return IntArray(TONES) { i -> mixPixel(style.dark, style.light, smoothstep(0.02f, 0.98f, i / (TONES - 1f))) }
+        }
+        val counts = FloatArray(TONES)
+        var total = 0f
+        // Every few pixels is plenty to find the range.
+        val step = max(1, max(src.width, src.height) / 512)
+        for (y in 0 until src.height step step) for (x in 0 until src.width step step) {
+            val i = y * src.width + x
+            val weight = 1f - (keep?.get(i) ?: 0f)
+            counts[toneOf(src.pixels[i])] += weight
+            total += weight
+        }
+        fun toneAt(q: Float): Float {
+            var sum = 0f
+            for (t in 0 until TONES) {
+                sum += counts[t]
+                if (sum >= total * q) return t / (TONES - 1f)
+            }
+            return 1f
+        }
+        // Limits on the stretch keep a flat or foggy photo from turning into noise.
+        val lo = min(toneAt(0.02f), 0.35f)
+        val hi = max(toneAt(0.98f), lo + 0.35f)
+        val middle = ((toneAt(0.5f) - lo) / (hi - lo)).coerceIn(0.2f, 0.75f)
+        // Brings the photo's middle tone to the halfway point between the inks.
+        val gamma = ln(0.5f) / ln(middle)
+        return IntArray(TONES) { i ->
+            val even = clamp01((i / (TONES - 1f) - lo) / (hi - lo)).pow(gamma)
+            // The S-curve spends less of the photo on the in-between blend.
+            val t = lerp(even, smoothstep(0.1f, 0.9f, even), 0.8f)
+            mixPixel(style.dark, style.light, t)
+        }
     }
 
     private fun percentile(values: FloatArray, q: Float): Float {

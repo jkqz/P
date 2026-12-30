@@ -218,6 +218,31 @@ class EffectsTest {
     }
 
     @Test
+    fun duotoneShowsBothColoursInDarkNormalAndBrightPhotos() {
+        fun distance(a: Int, b: Int) = abs(red(a) - red(b)) + abs(green(a) - green(b)) + abs(blue(a) - blue(b))
+        for ((from, to) in listOf(5 to 90, 0 to 255, 150 to 250)) {
+            val photo = Image(200, 20, IntArray(200 * 20) { i -> (from + (to - from) * (i % 200) / 199).let { rgb(it, it, it) } })
+            for (style in Duotone.entries - Duotone.OFF - Duotone.MONO) {
+                val out = CreativeFx.duotone(photo, style, 1f, null, backgroundOnly = false)
+                val nearDark = out.pixels.count { distance(it, style.dark) < distance(it, style.light) }
+                val share = nearDark / out.pixels.size.toFloat()
+                assertTrue(share in 0.3f..0.7f, "$style on $from..$to is $share shadow colour")
+            }
+        }
+    }
+
+    @Test
+    fun duotoneInksAreTwoDifferentStrongColours() {
+        for (style in Duotone.entries - Duotone.OFF - Duotone.MONO) {
+            val dark = intArrayOf(red(style.dark), green(style.dark), blue(style.dark))
+            assertTrue(dark.max() >= 140, "$style shadows are nearly black")
+            assertTrue(dark.max() - dark.min() >= 120, "$style shadows are nearly grey")
+            fun l(p: Int) = luma(red(p) / 255f, green(p) / 255f, blue(p) / 255f)
+            assertTrue(l(style.light) - l(style.dark) > 0.35f, "$style colours are too close in brightness")
+        }
+    }
+
+    @Test
     fun rainAndVhsChangeThePhotoAndKeepItsSize() {
         val img = testCard(200, 150)
         for (out in listOf(CreativeFx.rain(img, 1f), RetroFx.vhs(img, 1f))) {
