@@ -77,6 +77,11 @@ object SmartEdit {
         look(Look.MATRIX, "dark and green") { s ->
             if (s.faces > 0) 0.1f else 0.65f * smoothstep(0.25f, 0.6f, s.foliage) * smoothstep(0.3f, 0.6f, s.dark)
         },
+        look(Look.SURVEILLANCE, "people caught on a grey day") { s ->
+            // It draws boxes around faces, so it needs some, and passers-by rather than a portrait.
+            if (s.faces == 0) 0.15f
+            else 0.25f + 0.33f * (1f - smoothstep(0.07f, 0.13f, s.colour)) * (1f - smoothstep(0.1f, 0.2f, s.faceSize))
+        },
         look(Look.CAMCORDER, "a busy, candid moment") { s ->
             if (s.monochrome) 0.1f else 0.2f + 0.3f * smoothstep(2f, 6f, s.faces.toFloat())
         },
