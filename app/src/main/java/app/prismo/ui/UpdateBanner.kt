@@ -46,7 +46,7 @@ internal fun UpdateBanner(
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val inFront = lifecycle == Lifecycle.State.RESUMED
 
-    // Android only lets Prismo open the confirm screen while it is in front.
+    // Android only lets przm open the confirm screen while it is in front.
     LaunchedEffect(state is UpdateState.Confirm, inFront) {
         if (state is UpdateState.Confirm && inFront) onShowPrompt()
     }
@@ -74,9 +74,9 @@ internal fun UpdateBanner(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when (state) {
-                    is UpdateState.Available -> "Prismo ${state.info.versionName} is available"
+                    is UpdateState.Available -> "przm ${state.info.versionName} is available"
                     is UpdateState.Downloading -> "Downloading ${state.info.versionName}"
-                    is UpdateState.NeedsPermission -> "Allow Prismo to install apps, then tap Update"
+                    is UpdateState.NeedsPermission -> "Allow przm to install apps, then tap Update"
                     is UpdateState.Preparing, is UpdateState.Confirm -> "Preparing the install"
                     is UpdateState.Installing -> "Installing ${state.info.versionName}"
                     is UpdateState.Failed -> "Update failed: ${state.reason}"
@@ -110,7 +110,7 @@ internal fun UpdateBanner(
                     when {
                         waiting -> "${downloaded(state)}. Slow connection, still trying…"
                         state.done == 0L -> "Connecting…"
-                        else -> "${downloaded(state)}. Keep Prismo open."
+                        else -> "${downloaded(state)}. Keep przm open."
                     },
                 )
             }
@@ -120,7 +120,7 @@ internal fun UpdateBanner(
                 ProgressBar(null)
                 Caption(
                     if (waiting) "Still waiting for Android. If you didn't get to confirm the update, open the prompt again."
-                    else "Confirm in Android's prompt. Prismo closes when the update is in; then open it again.",
+                    else "Confirm in Android's prompt. przm closes when the update is in; then open it again.",
                 )
             }
             else -> Unit

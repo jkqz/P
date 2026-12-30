@@ -9,7 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.core.content.IntentCompat
 import app.prismo.ui.EditorScreen
-import app.prismo.ui.PrismoTheme
+import app.prismo.ui.PrzmTheme
 import app.prismo.update.UpdateViewModel
 
 class MainActivity : ComponentActivity() {
@@ -22,7 +22,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIncoming(intent)
         setContent {
-            PrismoTheme {
+            PrzmTheme {
                 EditorScreen(viewModel, updates)
             }
         }

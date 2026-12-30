@@ -18,7 +18,7 @@ sealed interface InstallEvent {
 
 /**
  * Passes the installer's reports on to the update banner. It doesn't open the confirm screen
- * itself: Android blocks that while Prismo is in the background, and the update would hang.
+ * itself: Android blocks that while przm is in the background, and the update would hang.
  */
 class InstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -34,7 +34,7 @@ class InstallResultReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_FAILURE_ABORTED -> events.tryEmit(InstallEvent.Cancelled)
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-                Log.w("Prismo", "Update install failed: $status $message")
+                Log.w("przm", "Update install failed: $status $message")
                 events.tryEmit(InstallEvent.Failed(message ?: "installer error $status"))
             }
         }

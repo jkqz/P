@@ -55,7 +55,7 @@ class Updater(private val context: Context) {
     suspend fun download(info: UpdateInfo, onProgress: (Long, Long) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val file = File(dir, "prismo-${info.versionName}.apk")
+        val file = File(dir, "przm-${info.versionName}.apk")
         val connection = open(info.apkUrl)
         try {
             // Without this Android may ask for gzip, and then the size is unknown.
@@ -84,7 +84,7 @@ class Updater(private val context: Context) {
     /** Android asks once per app whether it may install other apps. */
     fun canInstall(): Boolean = context.packageManager.canRequestPackageInstalls()
 
-    /** The settings screen where the user allows Prismo to install updates. */
+    /** The settings screen where the user allows przm to install updates. */
     fun installPermissionIntent(): Intent =
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -100,7 +100,7 @@ class Updater(private val context: Context) {
         }
         val sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->
-            session.openWrite("prismo.apk", 0, apk.length()).use { out ->
+            session.openWrite("przm.apk", 0, apk.length()).use { out ->
                 apk.inputStream().use { input ->
                     val buffer = ByteArray(256 * 1024)
                     var done = 0L
@@ -141,6 +141,6 @@ class Updater(private val context: Context) {
             connectTimeout = 15_000
             readTimeout = 30_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Prismo/${BuildConfig.VERSION_NAME}")
+            setRequestProperty("User-Agent", "przm/${BuildConfig.VERSION_NAME}")
         }
 }

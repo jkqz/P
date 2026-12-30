@@ -18,7 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import app.prismo.ui.PrismoTheme
+import app.prismo.ui.PrzmTheme
 import app.prismo.ui.UpdateBanner
 import app.prismo.update.InstallEvent
 import app.prismo.update.InstallResultReceiver
@@ -45,14 +45,14 @@ class UpdateBannerTest {
     val compose = createComposeRule()
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val info = UpdateInfo(99, "0.2.99", "https://example.com/prismo.apk", "")
+    private val info = UpdateInfo(99, "0.2.99", "https://example.com/przm.apk", "")
     private var state by mutableStateOf<UpdateState>(UpdateState.None)
     private var prompts = 0
 
     private fun show(first: UpdateState) {
         state = first
         compose.setContent {
-            PrismoTheme {
+            PrzmTheme {
                 Column(Modifier.padding(top = 48.dp)) {
                     UpdateBanner(state, onUpdate = {}, onDismiss = {}, onShowPrompt = { prompts++ })
                 }
@@ -67,7 +67,7 @@ class UpdateBannerTest {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, "update-$name.png")
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/PrismoTest")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/PrzmTest")
         }
         val resolver = instrumentation.targetContext.contentResolver
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
@@ -83,7 +83,7 @@ class UpdateBannerTest {
 
         state = UpdateState.Downloading(info, 12_000_000, 48_000_000)
         compose.onNodeWithText("25%").assertExists()
-        compose.onNodeWithText("Keep Prismo open", substring = true).assertExists()
+        compose.onNodeWithText("Keep przm open", substring = true).assertExists()
         compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(0.25f, 0f..1f))).assertExists()
         screenshot("downloading")
 
@@ -94,7 +94,7 @@ class UpdateBannerTest {
         // New data clears the warning.
         state = UpdateState.Downloading(info, 24_000_000, 48_000_000)
         compose.onNodeWithText("50%").assertExists()
-        compose.onNodeWithText("Keep Prismo open", substring = true).assertExists()
+        compose.onNodeWithText("Keep przm open", substring = true).assertExists()
     }
 
     @Test
@@ -113,7 +113,7 @@ class UpdateBannerTest {
         screenshot("waiting-for-android")
     }
 
-    /** Hands Prismo's own APK to the real installer, up to where Android asks to confirm. */
+    /** Hands przm's own APK to the real installer, up to where Android asks to confirm. */
     @Test
     fun installerReportsProgressAndAsksToConfirm() = runBlocking {
         val context = instrumentation.targetContext

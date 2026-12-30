@@ -59,18 +59,18 @@ object PhotoIO {
 
     fun Image.toBitmap(): Bitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
 
-    /** Saves the photo into Pictures/Prismo and returns its content URI. */
+    /** Saves the photo into Pictures/przm and returns its content URI. */
     fun saveToGallery(
         resolver: ContentResolver,
         bitmap: Bitmap,
         format: ExportFormat = ExportFormat.JPEG,
         quality: Int = 95,
     ): Uri {
-        val name = "Prismo_${System.currentTimeMillis()}.${format.extension}"
+        val name = "przm_${System.currentTimeMillis()}.${format.extension}"
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
             put(MediaStore.Images.Media.MIME_TYPE, format.mimeType)
-            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Prismo")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/przm")
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)

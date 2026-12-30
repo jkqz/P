@@ -46,6 +46,11 @@ internal object PixelFont {
         'X' to arrayOf("#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"),
         'Y' to arrayOf("#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."),
         'Z' to arrayOf("#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"),
+        // Lowercase exists only for the app's name; other letters fall back to capitals.
+        'p' to arrayOf(".....", ".....", "####.", "#...#", "####.", "#....", "#...."),
+        'r' to arrayOf(".....", ".....", "#.##.", "##..#", "#....", "#....", "#...."),
+        'z' to arrayOf(".....", ".....", "#####", "...#.", "..#..", ".#...", "#####"),
+        'm' to arrayOf(".....", ".....", "##.#.", "#.#.#", "#.#.#", "#.#.#", "#.#.#"),
         ':' to arrayOf(".....", "..#..", "..#..", ".....", "..#..", "..#..", "....."),
         '.' to arrayOf(".....", ".....", ".....", ".....", ".....", ".##..", ".##.."),
         '-' to arrayOf(".....", ".....", ".....", "#####", ".....", ".....", "....."),
@@ -71,8 +76,8 @@ internal object PixelFont {
         x: Int, y: Int, scale: Int, vertical: Boolean = false,
     ) {
         var pen = 0
-        for (ch in text.uppercase()) {
-            val glyph = glyphs[ch] ?: glyphs.getValue(' ')
+        for (ch in text) {
+            val glyph = glyphs[ch] ?: glyphs[ch.uppercaseChar()] ?: glyphs.getValue(' ')
             for (gy in 0 until GLYPH_H) for (gx in 0 until GLYPH_W) {
                 if (glyph[gy][gx] != '#') continue
                 // Horizontal: column = pen + gx, row = gy. Vertical: rotate clockwise.

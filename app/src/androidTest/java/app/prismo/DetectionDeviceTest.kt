@@ -150,7 +150,7 @@ class DetectionDeviceTest {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, "$name.jpg")
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/PrismoTest")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/PrzmTest")
         }
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
         resolver.openOutputStream(uri)!!.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
@@ -225,7 +225,7 @@ class DetectionDeviceTest {
     }
 
     companion object {
-        const val TAG = "PrismoDetect"
+        const val TAG = "PrzmDetect"
 
         /** Pupils in pixels, marked by hand. */
         val MESSI_EYES = listOf(239f to 108f, 252f to 106f)

@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Prismo"
+rootProject.name = "przm"
 include(":app", ":imagefx")

@@ -1,4 +1,4 @@
-# Prismo
+# przm
 
 An Android photo editor for moody, stylised edits: cinematic grades, dystopian
 grain, cyberpunk neon, and privacy blur that hides faces automatically.
@@ -75,9 +75,9 @@ instant photo border, camcorder viewfinder.
 - Double-tap a slider's name to reset it.
 
 **Export**: Max (4096 px), High (3072 px), Medium (2048 px) or Social (1080 px),
-as JPEG, PNG or WebP with a quality setting, into `Pictures/Prismo`. Share
+as JPEG, PNG or WebP with a quality setting, into `Pictures/przm`. Share
 straight from the confirmation. *Apply this edit to more photos* runs the same
-look, effects, text and face hiding on up to 30 photos, detecting faces in each. You can also share a photo to Prismo or pick
+look, effects, text and face hiding on up to 30 photos, detecting faces in each. You can also share a photo to przm or pick
 it from "Edit with".
 
 ## Project layout
@@ -97,7 +97,7 @@ Needs JDK 17 and the Android SDK (API 35).
 ```
 
 Every push also builds an installable APK on GitHub Actions: open the run under
-**Actions → Android build** and download the `prismo-apk` artifact. That APK is
+**Actions → Android build** and download the `przm-apk` artifact. That APK is
 signed with a debug key, which is fine for sideloading but not for the Play Store.
 
 ## In-app updates
@@ -107,7 +107,7 @@ APK. When the app starts it checks the latest release; if it is newer, a banner
 offers **Update**, which downloads the APK and hands it to Android's installer.
 The banner shows a progress bar with the percentage and megabytes downloaded, and
 says so when the connection stalls or Android is still waiting for you to confirm.
-The first time, Android asks you to allow Prismo to install apps.
+The first time, Android asks you to allow przm to install apps.
 
 Setup, once:
 
@@ -121,6 +121,10 @@ Setup, once:
    - repository variable `PRISMO_UPDATE_REPO` to `owner/name` of that repo, and
    - repository secret `PRISMO_RELEASE_TOKEN` to a fine-grained token with
      "Contents: read and write" on that repo.
+
+The app used to be called Prismo. The application ID (`app.prismo`), the signing
+key and the `PRISMO_*` secrets keep the old name on purpose: Android treats a new
+ID or key as a different app, so installed copies could no longer update.
 
 Builds signed with another key (such as earlier test builds) can't be updated
 in place: uninstall them once and install a release.

@@ -18,7 +18,7 @@ sealed interface UpdateState {
     data class NeedsPermission(val info: UpdateInfo) : UpdateState
     /** Copying the APK to Android's installer, [progress] from 0 to 1. */
     data class Preparing(val info: UpdateInfo, val progress: Float) : UpdateState
-    /** Android's confirm screen should open as soon as Prismo is in front. */
+    /** Android's confirm screen should open as soon as przm is in front. */
     data class Confirm(val info: UpdateInfo, val prompt: Intent) : UpdateState
     /** The confirm screen was opened. Android reports nothing more until it finishes or fails. */
     data class Installing(val info: UpdateInfo, val prompt: Intent) : UpdateState

@@ -31,6 +31,6 @@ private val colors = darkColorScheme(
 )
 
 @Composable
-fun PrismoTheme(content: @Composable () -> Unit) {
+fun PrzmTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = colors, content = content)
 }
